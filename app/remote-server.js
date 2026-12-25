@@ -70,6 +70,10 @@ function createRemoteServer(opts) {
   let server = null;
   let port = 0;
   let fixedPort = false;
+  let starting = null;
+  let lastError = '';
+  let selfTest = '';
+  let startedAt = '';
 
   const page = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Scarab Remote</title>
 <body style="font-family:sans-serif;background:#070605;color:#f5ead2;text-align:center;padding:24px">
@@ -118,21 +122,40 @@ function createRemoteServer(opts) {
     });
   }
 
-  async function start() {
+  function selfCheck() {
+    return new Promise(resolve => {
+      const req = http.get({ host: '127.0.0.1', port, path: '/api/ping', timeout: 3000 }, res => {
+        let d=''; res.on('data',c=>d+=c); res.on('end',()=>resolve(res.statusCode===200 && d.includes('scarab-player') ? 'ok' : 'bad response '+res.statusCode));
+      });
+      req.on('timeout',()=>{req.destroy();resolve('timeout');});
+      req.on('error',e=>resolve('failed: '+(e.code||e.message)));
+    });
+  }
+
+  async function startOnce() {
     if (server) return info();
-    try {
-      server = await listen(REMOTE_PORT);
-      fixedPort = true;
-    } catch (e) {
-      log('[remote] port ' + REMOTE_PORT + ' busy (' + (e && e.code) + '), falling back to a random port');
-      server = await listen(0);
-      fixedPort = false;
+    let lastErr=null;
+    // Fixed port first, then nearby ports, then random. Actual port is
+    // always reported in info()/QR/dialog — never assume 9334.
+    for (const p of [REMOTE_PORT,9335,9336,9337,9338,9339,9340,0]) {
+      try { server = await listen(p); fixedPort = (p===REMOTE_PORT); lastErr=null; break; }
+      catch(e){ lastErr=e; log('[remote] listen '+p+' failed: '+(e.code||'')+' '+e.message); }
     }
+    if (!server) { lastError = lastErr ? ((lastErr.code||'')+' '+lastErr.message).trim() : 'unknown listen error'; throw new Error('Remote server could not listen: '+lastError); }
     port = server.address().port;
+    startedAt = new Date().toISOString();
+    lastError='';
+    server.on('error', e=>{ lastError=(e.code||'')+' '+e.message; log('[remote] server error',e); });
+    selfTest = await selfCheck();
     const cands = lanCandidates();
-    log('[remote] listening on 0.0.0.0:' + port + (fixedPort ? ' (fixed)' : ' (fallback)') +
-        ' candidates: ' + (cands.map(c => c.address + ' [' + c.name + ']').join(', ') || 'none'));
+    log('[remote] LISTENING 0.0.0.0:'+port+(fixedPort?' (fixed)':' (fallback)')+' selfTest='+selfTest+' candidates: '+(cands.map(c=>c.address+' ['+c.name+']').join(', ')||'none'));
     return info();
+  }
+
+  function start() {
+    if (server) return Promise.resolve(info());
+    if (!starting) starting = startOnce().finally(()=>{ starting=null; });
+    return starting;
   }
 
   // Fresh every call: current PIN/token and current adapter addresses.
@@ -141,7 +164,7 @@ function createRemoteServer(opts) {
     const ip = candidates.length ? candidates[0].address : '127.0.0.1';
     return {
       url: 'http://' + ip + ':' + port + '/',
-      ip, port, fixedPort,
+      ip, port, fixedPort, listening: !!server, error: lastError, selfTest, startedAt,
       pin: pairing.pin,
       candidates: candidates.map(c => ({ name: c.name, ip: c.address })),
       qrPayload: JSON.stringify({ app: 'scarab-remote', v: 1, ip, port, token: pairing.token, pin: pairing.pin })
@@ -152,7 +175,7 @@ function createRemoteServer(opts) {
     start, info,
     regeneratePin() { pairing = newPairing(); return info(); },
     get port() { return port; },
-    close() { if (server) { server.close(); server = null; } }
+    close() { if (server) { server.close(); server = null; port=0; } }
   };
 }
 

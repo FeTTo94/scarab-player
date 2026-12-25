@@ -280,6 +280,12 @@ ipcMain.handle('download-update', async (_e, url) => {
 // --- True one-click auto-update (electron-updater + GitHub Releases) ---
 function sendUpdate(st){ if(win&&!win.isDestroyed()) win.webContents.send('update-status',st); }
 if(autoUpdater){
+  // Explicit feed: never rely solely on app-update.yml being present/correct
+  // in the packaged resources (a missing/stale yml = silent no-update).
+  try{ autoUpdater.setFeedURL({provider:'github',owner:'FeTTo94',repo:'scarab-player'}); }catch(e){ console.error('[update] setFeedURL failed',e); }
+  autoUpdater.allowPrerelease=false;
+  autoUpdater.allowDowngrade=false;
+  autoUpdater.logger={info:(...a)=>console.log('[update]',...a),warn:(...a)=>console.warn('[update]',...a),error:(...a)=>console.error('[update]',...a),debug:()=>{}};
   autoUpdater.autoDownload=true;
   autoUpdater.autoInstallOnAppQuit=true;
   autoUpdater.on('checking-for-update',()=>sendUpdate({state:'checking'}));
@@ -291,12 +297,26 @@ if(autoUpdater){
     // install-update -> silent NSIS (/S), no setup wizard, auto-relaunch.
     sendUpdate({state:'downloaded',version:i.version});
   });
-  autoUpdater.on('error',e=>sendUpdate({state:'error',message:String(e&&e.message||e)}));
+  autoUpdater.on('error',e=>{console.error('[update] error',e);sendUpdate({state:'error',current:app.getVersion(),message:String(e&&e.message||e)});});
 }
 ipcMain.handle('check-update',async()=>{
-  if(!autoUpdater||!app.isPackaged) return {state:'error',message:'Updates work in the installed app.'};
-  try{ const r=await autoUpdater.checkForUpdates(); return {state:'checking',version:r&&r.updateInfo&&r.updateInfo.version}; }
-  catch(e){ return {state:'error',message:String(e&&e.message||e)}; }
+  const current=app.getVersion();
+  if(!autoUpdater) return {state:'error',current,message:'electron-updater failed to load'};
+  if(!app.isPackaged) return {state:'error',current,message:'Updates work in the installed app (dev build).'};
+  try{
+    const r=await autoUpdater.checkForUpdates();
+    const found=r&&r.updateInfo&&r.updateInfo.version;
+    console.log('[update] check current',current,'found',found,'available',!!(r&&r.isUpdateAvailable));
+    return {state:(r&&r.isUpdateAvailable)?'available':'none',current,version:found};
+  }catch(e){
+    // Fallback diagnosis: read latest.yml directly so UI can show exact
+    // latest version + exact updater error instead of a generic failure.
+    let latest='';
+    try{ const t=await (await fetch('https://github.com/FeTTo94/scarab-player/releases/latest/download/latest.yml')).text();
+      latest=(t.match(/^version:\s*(\S+)/m)||[])[1]||''; }catch(_){}
+    console.error('[update] check failed',e,'latest.yml says',latest);
+    return {state:'error',current,version:latest,message:String(e&&e.message||e)};
+  }
 });
 ipcMain.handle('install-update',()=>{ if(autoUpdater) autoUpdater.quitAndInstall(true,true); return true; });
 
@@ -377,6 +397,10 @@ function firewallAttempt(){
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  // Remote server FIRST, unconditionally: nothing (adblock init, window
+  // creation) may delay or prevent it listening. Retry a few times.
+  (async()=>{ for(let i=0;i<5;i++){ try{ const inf=await remoteInfo(); console.log('[remote] ready at',inf.url,'listening',inf.listening,'selfTest',inf.selfTest); return; }catch(e){ console.error('[remote] start attempt '+(i+1)+' failed',e); await new Promise(r=>setTimeout(r,2000)); } } })();
+  firewallAttempt();
   console.log('[scarab] electron',process.versions.electron,'version',app.getVersion());
   // Allow media autoplay / fullscreen requests from embedded players.
   const { session } = require('electron');
@@ -400,11 +424,6 @@ app.whenReady().then(async () => {
       await ses.clearStorageData({storages:['serviceworkers','cachestorage']});await ses.clearCache();
       fs.writeFileSync(flag,'1');console.log('[adblock] cleared stale SW/cache once');}}catch(e){}
   createWindow();
-  // Remote server runs from launch (fixed port 9334), not only while the
-  // pairing dialog is open, so a paired phone reconnects any time and the
-  // PIN/address shown in the dialog are already live.
-  remoteInfo().then(i=>console.log('[remote] ready at',i.url,'pin',i.pin)).catch(e=>console.error('[remote] start failed',e));
-  firewallAttempt();
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {
       if (win) win.webContents.send('global-play-pause');

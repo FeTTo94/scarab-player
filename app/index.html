@@ -88,7 +88,7 @@
   .profile-meta{line-height:1.25}
   .profile-meta .p-name{font-weight:750;font-size:14.5px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .profile-meta .p-sub{color:var(--muted);font-size:12px}
-  #updateBanner{display:none;margin:0 0 16px;padding:12px 16px;background:#1c1710;border:1px solid var(--amber);border-radius:12px;color:var(--text);font-size:15px}
+  #updateBanner{display:none;position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:9999;width:min(680px,92vw);box-shadow:0 18px 50px rgba(0,0,0,.65);margin:0 0 16px;padding:12px 16px;background:#1c1710;border:1px solid var(--amber);border-radius:12px;color:var(--text);font-size:15px}
   body.light #updateBanner{background:#fff3d6}
 
   .wrap{margin:0}
@@ -520,7 +520,7 @@
   .header-right{gap:9px}
   .top-nav{gap:16px}
 
-  /* v1.6.6: controls are overlays, film full-bleed always */
+  /* v1.6.7: controls are overlays, film full-bleed always */
   .stage{position:relative}
   .controls-overlay{position:absolute;left:0;right:0;bottom:0;z-index:7;display:flex;flex-direction:column;background:linear-gradient(180deg,transparent,rgba(5,4,2,.55) 35%,rgba(5,4,2,.92));transition:opacity .35s}
   .controls-overlay .progress-row,.controls-overlay .transport,.controls-overlay .countdown{background:transparent;border-top:0}
@@ -738,7 +738,7 @@
 <footer class="status-bar">
   <div class="status-left"><span id="statusLeft">Local library ready</span><span class="status-dot" aria-hidden="true"></span><b id="crumbTitle" class="status-crumb">Now Playing</b></div>
   <div class="status-center"><span>Experience Ancient Egypt in Brilliant Detail</span></div>
-  <div class="status-right">v1.6.6 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
+  <div class="status-right">v1.6.7 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
 </footer>
 
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -1619,7 +1619,7 @@
 })();
 </script>
 <script>
-const APP_VERSION="1.6.6";
+const APP_VERSION="1.6.7";
 const VERSION_URL="https://raw.githubusercontent.com/FeTTo94/scarab-player/main/version.json";
 function cmpVer(a,b){const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0}
 let updTimer=null,updState="idle";
@@ -1642,7 +1642,7 @@ async function checkUpdates(manual){
     updState="checking";
     if(manual)showUpdate("Checking for updates…",true,20000);
     const r=await halqat.checkUpdate().catch(e=>({state:"error",message:String(e)}));
-    if(r&&r.state==="error"){updState="idle";if(manual)showUpdate("⚠️ Could not check for updates right now. Try again later.");}
+    if(r&&r.state==="error"){updState="idle";if(manual)showUpdate("⚠️ Update check failed. Installed <b>"+(r.current||APP_VERSION)+"</b>"+(r.version?(", latest on GitHub <b>"+r.version+"</b>"):"")+". Error: "+String(r.message||"unknown").replace(/</g,"&lt;"),true,30000);}
     return;
   }
   if(manual)showUpdate("⚠️ Updates work in the installed app.");
@@ -1663,8 +1663,8 @@ if(window.halqat&&halqat.onUpdateStatus)halqat.onUpdateStatus(st=>{
     const iv=setInterval(()=>{secs--;if(secs<=0){clearInterval(iv);showUpdate("Installing update… Scarab Player will reopen by itself.",true,0);halqat.installUpdate();}else render();
       const c=document.getElementById("updCancel");if(c)c.onclick=()=>{clearInterval(iv);showUpdate("Update postponed — it will install silently when you close Scarab Player.");};},1000);
     const c0=document.getElementById("updCancel");if(c0)c0.onclick=()=>{clearInterval(iv);showUpdate("Update postponed — it will install silently when you close Scarab Player.");};}
-  else if(st.state==="none"){updState="idle";showUpdate("✅ You are on the latest version ("+APP_VERSION+")");}
-  else if(st.state==="error"){updState="idle";showUpdate("⚠️ Update failed. Press Updates to try again.");}
+  else if(st.state==="none"){updState="idle";showUpdate("✅ You are on the latest version (installed "+(st.current||APP_VERSION)+", latest "+(st.version||APP_VERSION)+")");}
+  else if(st.state==="error"){updState="idle";showUpdate("⚠️ Update failed (installed "+(st.current||APP_VERSION)+"): "+String(st.message||"unknown error").replace(/</g,"&lt;"),true,30000);}
 });
 document.getElementById("updateBtn").addEventListener("click",()=>checkUpdates(true));
 window.addEventListener("load",()=>setTimeout(()=>checkUpdates(false),1500));
@@ -1712,7 +1712,9 @@ function showRemoteInfo(r){
   var alts=(r.candidates||[]).filter(function(c){return c.ip!==r.ip;});
   document.getElementById('remoteAlts').innerHTML=alts.length?
     ('If that address does not work, try:<br>'+alts.map(function(c){return c.ip+':'+r.port+' ('+c.name+')';}).join('<br>')):'';
-  document.getElementById('remoteStatus').textContent='Waiting for your phone… first connection asks for approval here.';
+  document.getElementById('remoteStatus').textContent=r.listening?
+    ('● Listening on '+r.ip+':'+r.port+(r.fixedPort?'':' (fallback port — use this exact port)')+' · self-test '+(r.selfTest||'?')+'. Waiting for your phone…'):
+    ('✕ NOT listening'+(r.error?(': '+r.error):'')+'. Close other Scarab Player copies and reopen the app.');
 }
 document.addEventListener('click',async function(e){
   var isNewPin=!!e.target.closest('#remoteNewPin');
