@@ -132,8 +132,6 @@ panel.innerHTML=`
  <span style="margin-inline-start:auto"></span>
  <select id="profileSel" class="finput"></select>
  <button class="fbtn" id="addProfile">+ Profile</button>
- <button class="fbtn" id="kidsBtn">Kids Mode</button>
- <button class="fbtn" id="themeBtn">Theme</button>
  </div>
  <div id="featBody"></div>
 </div>`;
@@ -144,9 +142,9 @@ else{const wrap=document.querySelector(".wrap");wrap.parentNode.insertBefore(pan
 // the DOM as the switching mechanism for the sidebar nav but are not shown.
 const profileSlot=document.getElementById("profileSlot");
 if(profileSlot){profileSlot.appendChild($("profileSel"));profileSlot.appendChild($("addProfile"));
- profileSlot.appendChild($("kidsBtn"));profileSlot.appendChild($("themeBtn"));$("addProfile").textContent="+";$("kidsBtn").textContent="Kids";
- $("kidsBtn").textContent="";$("kidsBtn").title="Kids Mode";
- $("themeBtn").title="Dark / light theme";$("addProfile").title="Add a profile";}
+ const rb=document.getElementById("remoteHeaderBtn"),ub=document.getElementById("updateBtn");
+ if(rb)profileSlot.appendChild(rb);if(ub)profileSlot.appendChild(ub);
+ $("addProfile").textContent="+";$("addProfile").title="Add a profile";}
 
 const stage=$("stage");
 const subOv=document.createElement("div");subOv.id="subOverlay";stage.appendChild(subOv);
@@ -189,12 +187,6 @@ function renderProfiles(){
 }
 $("profileSel").onchange=e=>{DB.current=e.target.value;save();renderBody(curTab);syncChrome()};
 $("addProfile").onclick=()=>showProfileModal("add");
-$("themeBtn").onclick=()=>{S().theme=S().theme==="dark"?"light":"dark";document.body.classList.toggle("light",S().theme==="light");save()};
-$("kidsBtn").onclick=()=>{
- if(!S().kidsPass){const p=prompt("Set a Kids Mode password");if(p){S().kidsPass=p;save();alert("Saved. Mark the series allowed for kids in the Library.")}return}
- const p=prompt("Kids Mode password to turn it on/off");if(p!==S().kidsPass){alert("Wrong password");return}
- DB.kidsMode=!DB.kidsMode;save();renderBody("library");syncChrome();alert(DB.kidsMode?"Kids Mode is on: only allowed series are shown":"Kids Mode is off");
-};
 
 function renderBody(tab){
  const featEl=document.getElementById("feat");if(featEl)featEl.dataset.tab=tab;

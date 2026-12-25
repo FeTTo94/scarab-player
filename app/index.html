@@ -519,6 +519,23 @@
   #profileSlot .finput{max-width:96px}
   .header-right{gap:9px}
   .top-nav{gap:16px}
+
+  /* v1.6.6: controls are overlays, film full-bleed always */
+  .stage{position:relative}
+  .controls-overlay{position:absolute;left:0;right:0;bottom:0;z-index:7;display:flex;flex-direction:column;background:linear-gradient(180deg,transparent,rgba(5,4,2,.55) 35%,rgba(5,4,2,.92));transition:opacity .35s}
+  .controls-overlay .progress-row,.controls-overlay .transport,.controls-overlay .countdown{background:transparent;border-top:0}
+  .stage.controls-hidden .controls-overlay{opacity:0;pointer-events:none}
+  body:has(.stage.playing) .stage.playing .screen,.stage:fullscreen .screen,body.guest-fs .stage .screen{position:absolute;inset:0;width:100%;height:100%;max-height:none;flex:none}
+  body:has(.stage.playing) .hero-grid>section{position:relative}
+  body:has(.stage.playing) #serverBar,body:has(.stage.playing) .embed-help{position:absolute;left:14px;right:14px;z-index:8;margin:0;background:rgba(13,10,6,.94);backdrop-filter:blur(8px)}
+  body:has(.stage.playing) #serverBar{bottom:118px}
+  body:has(.stage.playing) .embed-help{bottom:76px}
+  .stage.controls-hidden ~ #serverBar,.stage.controls-hidden ~ .embed-help{opacity:0;pointer-events:none}
+  #serverBar,.embed-help{transition:opacity .35s}
+
+  #profileSlot #remoteHeaderBtn,#profileSlot #updateBtn{padding:6px 8px;border-radius:8px;background:var(--panel2);color:var(--gold-2);border:1px solid var(--line);box-shadow:none;font-size:13px;font-weight:650;gap:5px}
+  #profileSlot #remoteHeaderBtn:hover,#profileSlot #updateBtn:hover{border-color:var(--amber);color:#fff;background:var(--panel2)}
+  #profileSlot #remoteHeaderBtn svg,#profileSlot #updateBtn svg{width:15px;height:15px}
 </style>
 </head>
 <body>
@@ -582,7 +599,7 @@
           <div class="stage" id="stage">
             <div class="screen" id="screen"></div>
             <div class="hero-overlay" aria-hidden="true"><div class="hero-top"><span class="hero-badge" id="heroBadge">EPISODE QUEUE</span></div></div>
-            <div class="progress-row">
+            <div class="controls-overlay"><div class="progress-row">
               <span class="prog-time" id="heroTimeCur">0:00</span>
               <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
               <span class="prog-time" id="heroTimeDur">0:00</span>
@@ -619,6 +636,7 @@
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
                 </button>
               </div>
+            </div>
             </div>
           </div>
           <div id="serverBar"></div>
@@ -720,7 +738,7 @@
 <footer class="status-bar">
   <div class="status-left"><span id="statusLeft">Local library ready</span><span class="status-dot" aria-hidden="true"></span><b id="crumbTitle" class="status-crumb">Now Playing</b></div>
   <div class="status-center"><span>Experience Ancient Egypt in Brilliant Detail</span></div>
-  <div class="status-right">v1.6.5 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
+  <div class="status-right">v1.6.6 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
 </footer>
 
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -1601,7 +1619,7 @@
 })();
 </script>
 <script>
-const APP_VERSION="1.6.5";
+const APP_VERSION="1.6.6";
 const VERSION_URL="https://raw.githubusercontent.com/FeTTo94/scarab-player/main/version.json";
 function cmpVer(a,b){const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0}
 let updTimer=null,updState="idle";
