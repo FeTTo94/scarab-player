@@ -5,6 +5,15 @@ const http = require('http');
 const os = require('os');
 
 let win = null, secondWin = null, remoteServer = null, lastStatus = {};
+// Present as a normal desktop Chrome: several embed hosts serve a blank
+// page (or refuse framing) when they see an Electron user agent.
+const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const EMBED_PREFS = {
+  nodeIntegration: false, contextIsolation: true, webSecurity: true,
+  allowRunningInsecureContent: true, // allow http:// embeds from the file:// app page
+  autoplayPolicy: 'no-user-gesture-required',
+  preload: path.join(__dirname, 'preload.js')
+};
 const boundsFile = () => path.join(app.getPath('userData'), 'window-bounds.json');
 
 function createWindow() {
@@ -12,15 +21,13 @@ function createWindow() {
   try { b = { ...b, ...JSON.parse(fs.readFileSync(boundsFile(), 'utf8')) }; } catch (e) {}
   win = new BrowserWindow({
     ...b, minWidth: 480, minHeight: 360,
-    backgroundColor: '#0b0f17',
-    title: 'Scarab Player — مشغل الحلقات',
+    backgroundColor: '#070605',
+    title: 'Scarab Player — Episode Queue Player',
     icon: path.join(__dirname, 'build', 'icon.ico'),
     autoHideMenuBar: true,
-    webPreferences: {
-      nodeIntegration: false, contextIsolation: true, webSecurity: true,
-      preload: path.join(__dirname, 'preload.js')
-    }
+    webPreferences: EMBED_PREFS
   });
+  win.webContents.setUserAgent(CHROME_UA);
   win.loadFile(path.join(__dirname, 'index.html'));
   const saveBounds = () => { try { fs.writeFileSync(boundsFile(), JSON.stringify(win.getBounds())); } catch (e) {} };
   win.on('resize', saveBounds); win.on('move', saveBounds);
@@ -28,8 +35,32 @@ function createWindow() {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  // The app page itself must never navigate away (that replaced the whole
+  // UI with a website / white screen). Subframes (episode embeds) may load
+  // http(s) freely; main-frame links open in the system browser.
   win.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('file://')) { event.preventDefault(); shell.openExternal(url); }
+  });
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame && !event.url.startsWith('file://')) {
+      event.preventDefault();
+      shell.openExternal(event.url);
+    }
+  });
+  // Sites that block embedding (X-Frame-Options / CSP frame-ancestors) fail
+  // the subframe load with ERR_BLOCKED_BY_RESPONSE (-27) and Chromium
+  // paints a blank white page in the frame. Forward that to the renderer
+  // so it can show the dark error card instead.
+  win.webContents.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (isMainFrame) return;
+    // -3 is ERR_ABORTED (a newer navigation superseded this one) — ignore it.
+    // Everything else (blocked by response, cert, DNS, timeout, refused...)
+    // means the frame would sit blank/white, so let the renderer replace it
+    // with the dark error card. The renderer only reacts when the failed
+    // host matches the episode currently on screen.
+    if (errorCode !== -3) {
+      win.webContents.send('embed-error', { url: validatedURL, code: errorCode, description: errorDescription });
+    }
   });
   win.webContents.on('enter-html-full-screen', () => win.setFullScreen(true));
   win.webContents.on('leave-html-full-screen', () => win.setFullScreen(false));
@@ -43,10 +74,11 @@ ipcMain.handle('second-screen', () => {
   if (secondWin && !secondWin.isDestroyed()) { secondWin.focus(); return { displays: displays.length, moved: false }; }
   secondWin = new BrowserWindow({
     x: ext.bounds.x, y: ext.bounds.y, width: ext.bounds.width, height: ext.bounds.height,
-    backgroundColor: '#000', title: 'Scarab Player — شاشة العرض', autoHideMenuBar: true,
+    backgroundColor: '#000', title: 'Scarab Player — Display', autoHideMenuBar: true,
     icon: path.join(__dirname, 'build', 'icon.ico'),
-    webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.js') }
+    webPreferences: EMBED_PREFS
   });
+  secondWin.webContents.setUserAgent(CHROME_UA);
   secondWin.loadFile(path.join(__dirname, 'index.html'));
   secondWin.setFullScreen(true);
   return { displays: displays.length, moved: true };
@@ -68,8 +100,8 @@ ipcMain.handle('download-update', async (_e, url) => {
   if (!res.ok) throw new Error('download failed ' + res.status);
   fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
   const r = await dialog.showMessageBox(win, {
-    type: 'info', title: 'Scarab Player', message: 'التحديث نزل. تشغّل الـSetup دلوقتي؟',
-    buttons: ['شغّله', 'بعدين'], defaultId: 0
+    type: 'info', title: 'Scarab Player', message: 'The update has downloaded. Run the setup now?',
+    buttons: ['Run it', 'Later'], defaultId: 0
   });
   if (r.response === 0) shell.openPath(dest);
   return dest;
@@ -78,10 +110,10 @@ ipcMain.on('report-status', (_e, st) => { lastStatus = st || {}; });
 ipcMain.handle('remote-start', () => {
   if (remoteServer) return remoteServer.info;
   const page = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Scarab Remote</title>
-<body style="font-family:sans-serif;background:#0b0f17;color:#fff;text-align:center;padding:24px">
+<body style="font-family:sans-serif;background:#070605;color:#f5ead2;text-align:center;padding:24px">
 <h2>🎬 Scarab Player Remote</h2>
-${['playpause:⏯ تشغيل/إيقاف', 'next:⏭ الحلقة الجاية', 'prev:⏮ اللي قبلها', 'skip:⏩ تخطي المقدمة', 'fullscreen:⛶ ملء الشاشة', 'seek-10:⏪ -10 ثواني', 'seek+10:⏩ +10 ثواني', 'volup:🔊 صوت أعلى', 'voldown:🔉 صوت أوطى', 'server:🖥 السيرفر اللي بعده']
-  .map(s => { const [c, t] = s.split(':'); return `<button style="display:block;width:90%;margin:12px auto;padding:18px;font-size:20px;border-radius:14px;border:0;background:#0ea5e9;color:#fff" onclick="fetch('/cmd?c=${c}')">${t}</button>`; }).join('')}
+${['playpause:⏯ Play / Pause', 'next:⏭ Next episode', 'prev:⏮ Previous episode', 'skip:⏩ Skip intro', 'fullscreen:⛶ Fullscreen', 'seek-10:⏪ -10 seconds', 'seek+10:⏩ +10 seconds', 'volup:🔊 Volume up', 'voldown:🔉 Volume down', 'server:🖥 Next server']
+  .map(s => { const [c, t] = s.split(':'); return `<button style="display:block;width:90%;margin:12px auto;padding:18px;font-size:20px;border-radius:14px;border:0;background:#d4af37;color:#171106;font-weight:700" onclick="fetch('/cmd?c=${c}')">${t}</button>`; }).join('')}
 </body>`;
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -102,6 +134,11 @@ ${['playpause:⏯ تشغيل/إيقاف', 'next:⏭ الحلقة الجاية', 
 });
 
 app.whenReady().then(() => {
+  // Allow media autoplay / fullscreen requests from embedded players.
+  const { session } = require('electron');
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(['media', 'fullscreen', 'autoplay', 'picture-in-picture'].includes(permission));
+  });
   createWindow();
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {

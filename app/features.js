@@ -1,4 +1,4 @@
-/* Scarab Player features layer v1.4.0 — library, profiles, stats, remote, etc. */
+/* Scarab Player features layer v1.5.0 — library, profiles, stats, remote, etc. */
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
@@ -6,61 +6,152 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const KEY="halqat-features-v1";
 let DB;
 try{DB=JSON.parse(localStorage.getItem(KEY))||null}catch(e){}
-if(!DB||!DB.profiles)DB={current:"أحمد",profiles:{"أحمد":{library:[],stats:{seconds:0,bySeries:{},days:{}},settings:{theme:"dark",lang:"ar",skipIntro:85,credits:30,sleepMin:0,marathon:true,dataSaver:false,notifyNew:true,kidsPass:"",tmdbKey:"",gistToken:"",gistId:""}}},quotes:[],clips:[],markers:{},recaps:{},subs:{}};
+const DEFAULT_SETTINGS=()=>({theme:"dark",lang:"en",skipIntro:85,credits:30,sleepMin:0,marathon:true,dataSaver:false,notifyNew:true,kidsPass:"",tmdbKey:"",gistToken:"",gistId:""});
+const newProfile=(avatar,color)=>({library:[],stats:{seconds:0,bySeries:{},days:{}},settings:DEFAULT_SETTINGS(),avatar:avatar||"🪲",color:color||"#d4af37"});
+let needsProfile=false, renamePrompt=false;
+// Migration: older builds shipped a pre-made default profile. A fresh public
+// install must never find someone else's name in it, so an untouched default
+// profile is replaced by the create-your-profile flow. If that profile holds
+// real data we keep every byte and only offer a rename (never wipe silently).
+const LEGACY_DEFAULT="\u0623\u062d\u0645\u062f"; // pre-1.5.0 default profile name (migration check only)
+if(DB&&DB.profiles&&Object.keys(DB.profiles).length===1&&DB.profiles[LEGACY_DEFAULT]){
+  const lp=DB.profiles[LEGACY_DEFAULT], ls=lp.settings||{};
+  const untouched=!(lp.library||[]).length&&!((lp.stats||{}).seconds)&&
+    !(DB.quotes||[]).length&&!(DB.clips||[]).length&&
+    !Object.keys(DB.markers||{}).length&&!Object.keys(DB.recaps||{}).length&&
+    !ls.kidsPass&&!ls.tmdbKey&&!ls.gistToken&&!ls.gistId;
+  if(untouched){DB=null}
+  else if(!DB.profilePromptDone){renamePrompt=true}
+}
+if(!DB||!DB.profiles||!Object.keys(DB.profiles).length){
+  // Temporary in-memory profile so the UI can render behind the welcome
+  // card; it is only saved once the user creates (or skips) their profile.
+  DB={current:"Viewer",profiles:{"Viewer":newProfile()},quotes:[],clips:[],markers:{},recaps:{},subs:{}};
+  needsProfile=true;
+}
+if(!DB.profiles[DB.current])DB.current=Object.keys(DB.profiles)[0];
+DB.quotes=DB.quotes||[];DB.clips=DB.clips||[];DB.markers=DB.markers||{};DB.recaps=DB.recaps||{};DB.subs=DB.subs||{};
 const P=()=>DB.profiles[DB.current];
 const S=()=>P().settings;
+document.documentElement.lang="en";document.documentElement.dir="ltr";
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}};
 let currentSeriesId=null, sleepTimer=null, cinemaTimer=null, subsCues=[], watchTick=null, lastTick=Date.now();
 
 /* ---------- styles + panel ---------- */
 const css=document.createElement("style");
 css.textContent=`
-#feat{max-width:1560px;margin:12px auto 0;padding:0 20px}
-.feat-card{background:var(--card,#111827);border:1px solid var(--line,#263244);border-radius:14px;padding:14px;margin-bottom:12px}
-.feat-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
-.fbtn{background:#1e293b;color:#e8eef7;border:1px solid #334155;border-radius:10px;padding:8px 12px;cursor:pointer;font-weight:700}
-.fbtn:hover{background:#0ea5e9;color:#fff}
-.fbtn.on{background:#0ea5e9;color:#fff}
-.finput{background:#0b0f17;color:#e8eef7;border:1px solid #334155;border-radius:10px;padding:8px 10px}
-.poster-row{display:flex;gap:12px;overflow-x:auto;padding:6px 2px}
-.poster{min-width:130px;max-width:130px;cursor:pointer;text-align:center}
-.poster img{width:130px;height:180px;object-fit:cover;border-radius:12px;background:#1e293b}
-.poster div{font-size:13px;margin-top:5px}
-.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
-.lib-item{border:1px solid var(--line,#263244);border-radius:12px;padding:10px}
-.lib-item img{width:100%;height:150px;object-fit:cover;border-radius:10px;background:#1e293b}
-body.light{--card:#ffffff;--line:#cbd5e1;background:#f1f5f9;color:#0f172a}
-body.light .fbtn{background:#e2e8f0;color:#0f172a}
-body.cinema header,body.cinema aside,body.cinema .hint,body.cinema #feat{opacity:0;pointer-events:none;transition:opacity .4s}
-body.cinema.show-ui header,body.cinema.show-ui aside,body.cinema.show-ui .hint,body.cinema.show-ui #feat{opacity:1;pointer-events:auto}
+#feat{margin:0}
+.feat-card{background:var(--panel,#14110b);border:1px solid var(--line,#4a3a1a);border-radius:18px;padding:18px;box-shadow:0 14px 36px rgba(0,0,0,.35)}
+.feat-card h3{font-family:Georgia,"Times New Roman",serif;font-size:20px;margin:14px 0 10px;color:var(--text,#f5ead2)}
+.feat-card h3:first-child{margin-top:2px}
+#featTabs{display:none}
+.feat-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:9px 0}
+.fbtn{background:var(--panel2,#1c1710);color:var(--text,#f5ead2);border:1px solid var(--line,#4a3a1a);border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:650;font-size:14px}
+.fbtn:hover{border-color:#d4af37;color:#e8c96a}
+.fbtn.on{background:linear-gradient(180deg,#e8c96a,#b8912a);color:#171106;border-color:#8a6d1f}
+.finput{background:var(--bg2,#0d0b08);color:var(--text,#f5ead2);border:1px solid var(--line,#4a3a1a);border-radius:10px;padding:9px 11px;font-size:14px}
+.finput::placeholder{color:var(--faint,#8a764f)}
+#profileSlot{display:inline-flex;gap:7px;align-items:center}
+#profileSlot .finput{max-width:132px;padding:8px 9px}
+#profileSlot .fbtn{padding:8px 11px}
+.poster-row{display:flex;gap:14px;overflow-x:auto;padding:6px 2px 12px;scrollbar-width:thin;scrollbar-color:#4a3a1a transparent}
+.poster{flex:0 0 198px;width:198px;cursor:pointer;text-align:left;background:var(--bg2,#0d0b08);border:1px solid var(--line,#4a3a1a);border-radius:15px;overflow:hidden;transition:border-color .15s,transform .15s}
+.poster:hover{border-color:#d4af37;transform:translateY(-2px)}
+.poster .poster-art{position:relative}
+.poster img{width:100%;height:148px;object-fit:cover;display:block;background:radial-gradient(ellipse at 50% 35%,rgba(212,175,55,.35),#171106 78%)}
+.poster .ep-badge{position:absolute;top:9px;left:9px;background:rgba(0,0,0,.62);border:1px solid rgba(212,175,55,.65);color:#e8c96a;font-size:11px;font-weight:800;border-radius:7px;padding:2px 8px}
+.poster .poster-play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s;background:rgba(0,0,0,.28)}
+.poster:hover .poster-play{opacity:1}
+.poster .poster-play span{width:52px;height:52px;border-radius:50%;border:2px solid #d4af37;background:rgba(0,0,0,.5);color:#e8c96a;display:flex;align-items:center;justify-content:center;font-size:19px}
+.poster .poster-body{padding:11px 13px 13px}
+.poster .poster-title{font-family:Georgia,"Times New Roman",serif;font-size:16.5px;font-weight:700;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poster .poster-meta{color:var(--muted,#c9b489);font-size:12.5px;margin-top:4px;display:flex;justify-content:space-between;gap:8px}
+.poster .poster-meta .stars{color:#d4af37}
+.poster .poster-bar{height:4px;border-radius:99px;background:#2e2412;margin-top:10px;overflow:hidden}
+.poster .poster-fill{height:100%;background:linear-gradient(90deg,#a9821f,#e8c96a)}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:14px}
+.lib-item{border:1px solid var(--line,#4a3a1a);border-radius:15px;padding:12px;background:var(--bg2,#0d0b08)}
+.lib-item:hover{border-color:#d4af37}
+.lib-item img{width:100%;height:150px;object-fit:cover;border-radius:11px;background:radial-gradient(ellipse at 50% 35%,rgba(212,175,55,.35),#171106 78%);display:block}
+.lib-item .lib-title{font-family:Georgia,"Times New Roman",serif;font-size:17px;font-weight:700;margin:9px 0 2px}
+.empty-state{text-align:center;padding:30px 18px;border:1px dashed var(--line,#4a3a1a);border-radius:15px;color:var(--muted,#c9b489)}
+.empty-state .es-ico{font-size:38px;color:#d4af37}
+.empty-state h4{font-family:Georgia,serif;color:var(--text,#f5ead2);font-size:19px;margin:8px 0 5px}
+.empty-state p{margin:0 auto 14px;max-width:460px;line-height:1.65;font-size:14px}
+body.cinema .rail,body.cinema .topbar,body.cinema aside.side,body.cinema .hint,body.cinema #feat,body.cinema .upnext,body.cinema .library-head{opacity:0;pointer-events:none;transition:opacity .4s}
+body.cinema.show-ui .rail,body.cinema.show-ui .topbar,body.cinema.show-ui aside.side,body.cinema.show-ui .hint,body.cinema.show-ui #feat,body.cinema.show-ui .upnext,body.cinema.show-ui .library-head{opacity:1;pointer-events:auto}
 body.audio-only #screen video,body.audio-only #screen iframe{visibility:hidden}
-#subOverlay{position:absolute;inset-inline:0;bottom:64px;text-align:center;font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 8px #000;pointer-events:none;z-index:5;padding:0 30px}
-#nextOverlay{position:absolute;inset-inline-end:18px;bottom:84px;z-index:6;background:rgba(2,6,23,.88);border:1px solid #0ea5e9;border-radius:14px;padding:14px;color:#fff;display:none}
+#subOverlay{position:absolute;left:0;right:0;bottom:64px;text-align:center;font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 8px #000;pointer-events:none;z-index:5;padding:0 30px}
+#nextOverlay{position:absolute;right:18px;bottom:84px;z-index:6;background:rgba(13,11,8,.94);border:1px solid #d4af37;border-radius:14px;padding:14px;color:#f5ead2;display:none}
 #stage{position:relative}
-small.dim{color:#94a3b8}`;
+small.dim{color:var(--muted,#c9b489)}
+.profile-modal{position:fixed;inset:0;z-index:100;background:rgba(4,3,2,.82);display:flex;align-items:center;justify-content:center;padding:20px}
+.profile-card{width:min(480px,100%);background:linear-gradient(180deg,#1c1710,#0d0b08);border:1px solid #d4af37;border-radius:22px;padding:30px 30px 24px;text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.7);color:#f5ead2}
+.profile-card .pc-glyphs{color:rgba(212,175,55,.55);letter-spacing:.45em;font-size:15px}
+.profile-card h2{font-family:Georgia,"Times New Roman",serif;font-size:29px;margin:10px 0 6px}
+.profile-card p{color:#c9b489;line-height:1.65;font-size:14.5px;margin:0 0 18px}
+.profile-card input[type=text]{width:100%;background:#0d0b08;border:1px solid #4a3a1a;border-radius:12px;color:#f5ead2;padding:13px 15px;font-size:16px;text-align:center;outline:none}
+.profile-card input[type=text]:focus{border-color:#d4af37}
+.avatar-row{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;margin:16px 0 4px}
+.avatar-opt{width:52px;height:52px;border-radius:50%;border:2px solid #4a3a1a;background:#241b0d;font-size:25px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.avatar-opt.on{border-color:#d4af37;box-shadow:0 0 0 4px rgba(212,175,55,.18)}
+.color-row{display:flex;gap:10px;justify-content:center;margin:14px 0 20px}
+.color-opt{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+.color-opt.on{border-color:#f5ead2;box-shadow:0 0 0 3px rgba(212,175,55,.35)}
+.profile-card .pc-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.profile-card .pc-note{font-size:12.5px;color:#8a764f;margin-top:15px}
+
+/* mockup library cards */
+#feat[data-tab="home"] .feat-card{background:transparent;border:0;box-shadow:none;padding:0}
+.poster-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:15px;overflow:visible;padding:2px 0 6px}
+.poster{flex:none;width:auto;border-radius:14px;background:linear-gradient(180deg,#14110b,#0d0b08)}
+.poster .poster-art{height:132px;overflow:hidden;background:radial-gradient(ellipse 95% 95% at 72% 16%,rgba(246,200,106,.9) 0%,rgba(146,94,32,.55) 44%,rgba(20,13,5,1) 80%)}
+.poster .poster-art svg{position:absolute;inset:0;width:100%;height:100%}
+.poster img{position:absolute;inset:0;width:100%;height:100%}
+.poster .ep-badge{top:9px;left:9px;letter-spacing:.1em}
+.poster .poster-plus{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:8px;border:1px solid rgba(212,175,55,.65);background:rgba(0,0,0,.55);color:#e8c96a;font-size:17px;display:flex;align-items:center;justify-content:center;z-index:2}
+.poster .poster-plus:hover{background:rgba(212,175,55,.35);color:#fff}
+.poster .poster-epbr{position:absolute;right:9px;bottom:8px;background:rgba(0,0,0,.6);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:800;letter-spacing:.08em;color:#f3dc9a}
+.poster .poster-body{padding:11px 14px 13px}
+.poster .poster-title{font-size:17px}
+.poster .poster-meta{font-size:12.5px;align-items:center}
+.poster .poster-bar{margin-top:11px}
+.poster .poster-watched{display:flex;align-items:center;gap:10px;margin-top:9px}
+.poster .poster-watched .poster-bar{flex:1;margin-top:0}
+.poster .poster-watched span{color:var(--muted,#c9b489);font-size:12px;white-space:nowrap}
+body.cinema .app-header,body.cinema .status-bar,body.cinema .upnext-panel,body.cinema .library-section,body.cinema .below-grid{opacity:0;pointer-events:none;transition:opacity .4s}
+body.cinema.show-ui .app-header,body.cinema.show-ui .status-bar,body.cinema.show-ui .upnext-panel,body.cinema.show-ui .library-section,body.cinema.show-ui .below-grid{opacity:1;pointer-events:auto}
+`;
 document.head.appendChild(css);
 
 const panel=document.createElement("div");panel.id="feat";
 panel.innerHTML=`
 <div class="feat-card">
  <div class="feat-row" id="featTabs">
-  ${[["home","🏠 أكمل المشاهدة"],["library","📚 المكتبة"],["lists","🗂 قوائمي"],["stats","📊 إحصائيات"],["tools","🧰 أدوات"],["settings","⚙️ إعدادات"]].map(([k,t])=>`<button class="fbtn" data-tab="${k}">${t}</button>`).join("")}
+  ${[["home","🏠 Continue Watching"],["library","📚 Library"],["lists","🗂 My Lists"],["stats","📊 Statistics"],["tools","🧰 Tools"],["settings","⚙️ Settings"]].map(([k,t])=>`<button class="fbtn" data-tab="${k}">${t}</button>`).join("")}
   <span style="margin-inline-start:auto"></span>
   <select id="profileSel" class="finput"></select>
-  <button class="fbtn" id="addProfile">+ بروفايل</button>
-  <button class="fbtn" id="kidsBtn">🧒 وضع الأطفال</button>
-  <button class="fbtn" id="langBtn">EN</button>
+  <button class="fbtn" id="addProfile">+ Profile</button>
+  <button class="fbtn" id="kidsBtn">🧒 Kids Mode</button>
   <button class="fbtn" id="themeBtn">🌙/☀️</button>
  </div>
  <div id="featBody"></div>
 </div>`;
-const wrap=document.querySelector(".wrap");
-wrap.parentNode.insertBefore(panel,wrap);
+const mount=document.getElementById("featMount");
+if(mount)mount.appendChild(panel);
+else{const wrap=document.querySelector(".wrap");wrap.parentNode.insertBefore(panel,wrap)}
+// Profile controls live in the top bar (mockup layout); tab buttons stay in
+// the DOM as the switching mechanism for the sidebar nav but are not shown.
+const profileSlot=document.getElementById("profileSlot");
+if(profileSlot){profileSlot.appendChild($("profileSel"));profileSlot.appendChild($("addProfile"));
+  profileSlot.appendChild($("kidsBtn"));profileSlot.appendChild($("themeBtn"));$("addProfile").textContent="+";
+  $("kidsBtn").textContent="🧒";$("kidsBtn").title="Kids Mode";
+  $("themeBtn").title="Dark / light theme";$("addProfile").title="Add a profile";}
 
 const stage=$("stage");
 const subOv=document.createElement("div");subOv.id="subOverlay";stage.appendChild(subOv);
 const nextOv=document.createElement("div");nextOv.id="nextOverlay";
-nextOv.innerHTML=`<div style="margin-bottom:8px">الحلقة الجاية جاهزة</div><button class="fbtn on" id="nextNowBtn">▶ شغّلها دلوقتي</button> <button class="fbtn" id="nextHideBtn">استنى</button>`;
+nextOv.innerHTML=`<div style="margin-bottom:8px;font-family:Georgia,serif;font-size:17px">Next episode is ready</div><button class="fbtn on" id="nextNowBtn">▶ Play it now</button> <button class="fbtn" id="nextHideBtn">Wait</button>`;
 stage.appendChild(nextOv);
 $("nextNowBtn").onclick=()=>{nextOv.style.display="none";$("nextBtn").click();};
 $("nextHideBtn").onclick=()=>nextOv.style.display="none";
@@ -79,7 +170,7 @@ function playSeries(s){
     text=text.split("\n").map(l=>{const parts=l.split("|").map(x=>x.trim());const urls=parts.filter(x=>/^(https?|file):/.test(x));const title=parts.find(x=>!/^(https?|file):/.test(x));return urls.length?(title?title+" | ":"")+urls[urls.length-1]:l}).join("\n");
   }
   const recap=DB.recaps[s.id];
-  if(recap&&confirm("📜 ملخص اللي فات:\n"+recap+"\n\nتشغّل الحلقات؟")===false)return;
+  if(recap&&confirm("📜 Previously on:\n"+recap+"\n\nPlay the episodes?")===false)return;
   $("links").value=text;$("loadBtn").click();
   renderBody(curTab);
 }
@@ -87,77 +178,112 @@ function seriesById(id){return P().library.find(s=>s.id===id)}
 
 /* ---------- tabs ---------- */
 let curTab="home";
+let homeFilter="all";
+function posterArtSvg(i){
+  const pyr=[[38,118,118,42,198,118],[70,118,150,30,236,118],[18,118,92,58,168,118],[96,118,168,48,240,118],[52,118,128,36,206,118]][i%5];
+  return `<svg viewBox="0 0 260 142" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="202" cy="38" r="30" fill="rgba(255,226,160,.55)"/><circle cx="202" cy="38" r="15" fill="rgba(255,238,190,.85)"/><polygon points="${pyr[0]},${pyr[1]} ${pyr[2]},${pyr[3]} ${pyr[4]},${pyr[5]}" fill="rgba(58,38,16,.88)"/><polygon points="${pyr[2]},${pyr[3]} ${pyr[4]},${pyr[5]} ${pyr[2]},${pyr[5]}" fill="rgba(24,15,6,.9)"/><rect y="116" width="260" height="26" fill="rgba(12,8,3,.92)"/><text x="18" y="34" font-size="15" fill="rgba(232,201,106,.65)">𓂀</text><text x="18" y="58" font-size="15" fill="rgba(232,201,106,.45)">𓋹</text><text x="18" y="82" font-size="15" fill="rgba(232,201,106,.35)">𓆣</text></svg>`;
+}
 document.querySelectorAll("#featTabs [data-tab]").forEach(b=>b.onclick=()=>{curTab=b.dataset.tab;renderBody(curTab)});
 function renderProfiles(){
   const sel=$("profileSel");sel.innerHTML=Object.keys(DB.profiles).map(n=>`<option ${n===DB.current?"selected":""}>${esc(n)}</option>`).join("");
 }
-$("profileSel").onchange=e=>{DB.current=e.target.value;save();renderBody(curTab)};
-$("addProfile").onclick=()=>{const n=prompt("اسم البروفايل الجديد");if(!n)return;
-  DB.profiles[n]={library:[],stats:{seconds:0,bySeries:{},days:{}},settings:{...S()}};DB.current=n;save();renderProfiles();renderBody(curTab)};
+$("profileSel").onchange=e=>{DB.current=e.target.value;save();renderBody(curTab);syncChrome()};
+$("addProfile").onclick=()=>showProfileModal("add");
 $("themeBtn").onclick=()=>{S().theme=S().theme==="dark"?"light":"dark";document.body.classList.toggle("light",S().theme==="light");save()};
-$("langBtn").onclick=()=>{S().lang=S().lang==="ar"?"en":"ar";document.documentElement.lang=S().lang;document.documentElement.dir=S().lang==="ar"?"rtl":"ltr";save();alert(S().lang==="en"?"UI direction switched to English (main labels stay Arabic in this version)":"رجعنا عربي")};
 $("kidsBtn").onclick=()=>{
-  if(!S().kidsPass){const p=prompt("حط باسورد وضع الأطفال");if(p){S().kidsPass=p;save();alert("اتحفظ. علّم على المسلسلات المسموحة للأطفال من المكتبة.")}return}
-  const p=prompt("باسورد وضع الأطفال عشان تفعّله/تلغيه");if(p!==S().kidsPass){alert("باسورد غلط");return}
-  DB.kidsMode=!DB.kidsMode;save();renderBody("library");alert(DB.kidsMode?"وضع الأطفال شغال: المسلسلات المسموحة بس":"وضع الأطفال اتلغى");
+  if(!S().kidsPass){const p=prompt("Set a Kids Mode password");if(p){S().kidsPass=p;save();alert("Saved. Mark the series allowed for kids in the Library.")}return}
+  const p=prompt("Kids Mode password to turn it on/off");if(p!==S().kidsPass){alert("Wrong password");return}
+  DB.kidsMode=!DB.kidsMode;save();renderBody("library");syncChrome();alert(DB.kidsMode?"Kids Mode is on: only allowed series are shown":"Kids Mode is off");
 };
 
 function renderBody(tab){
+  const featEl=document.getElementById("feat");if(featEl)featEl.dataset.tab=tab;
   document.querySelectorAll("#featTabs [data-tab]").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
   const body=$("featBody");const lib=P().library.filter(s=>!DB.kidsMode||s.kids);
   if(tab==="home"){
-    const cont=[...lib].sort((a,b)=>(b.updated||0)-(a.updated||0));
+    const all=[...lib];
+    let cont=[...all].sort((a,b)=>(b.updated||0)-(a.updated||0));
+    if(homeFilter==="documentaries")cont=cont.filter(x=>/document/i.test(x.genre||""));
+    else if(homeFilter==="season1")cont=cont.filter(x=>/season\s*1|s1\b/i.test((x.genre||"")+" "+x.name));
+    else if(homeFilter==="most")cont=[...all].sort((a,b)=>(((P().stats.bySeries||{})[b.name]||0)-((P().stats.bySeries||{})[a.name]||0)));
+    else if(homeFilter==="newest")cont=[...all].sort((a,b)=>(b.updated||0)-(a.updated||0));
     const recs=recommend();
-    body.innerHTML=`<h3>▶ أكمل المشاهدة</h3><div class="poster-row">${cont.length?cont.map(s=>`
-      <div class="poster" data-play="${s.id}"><img src="${esc(s.poster||"")}" onerror="this.style.opacity=.25"><div>${esc(s.name)}<br><small class="dim">${"★".repeat(s.stars||0)}</small></div></div>`).join(""):'<small class="dim">لسه مفيش مسلسلات في المكتبة. ضيف من تبويب المكتبة.</small>'}</div>
-      <h3>💡 مقترح ليك</h3><div class="poster-row">${recs.map(s=>`<div class="poster" data-play="${s.id}"><img src="${esc(s.poster||"")}"><div>${esc(s.name)}</div></div>`).join("")||'<small class="dim">قيّم مسلسلاتك بالنجوم وهنقترح على أساسها.</small>'}</div>`;
+    const card=(s,idx)=>{
+      const eps=(s.episodes||"").split("\n").filter(Boolean).length;
+      const watchedSec=(P().stats.bySeries||{})[s.name]||0;
+      const pct=eps?Math.min(100,Math.round(watchedSec/(eps*2700)*100)):0;
+      const hue=[0,-14,10,-26,18][idx%5];
+      return `<div class="poster" data-play="${s.id}" title="Play ${esc(s.name)}">
+        <div class="poster-art" style="filter:hue-rotate(${hue}deg)">${posterArtSvg(idx)}${s.poster?`<img src="${esc(s.poster)}" alt="" onerror="this.remove()">`:""}
+        ${eps?`<span class="ep-badge">EP ${eps}</span>`:""}
+        <button type="button" class="poster-plus" data-bookmark="${s.id}" title="Add to Bookmarks (Want to Watch)" aria-label="Add ${esc(s.name)} to Bookmarks">+</button>
+        ${eps?`<span class="poster-epbr">EP ${eps}</span>`:""}
+        <span class="poster-play"><span>▶</span></span></div>
+        <div class="poster-body"><div class="poster-title">${esc(s.name)}</div>
+        <div class="poster-meta"><span>${esc(s.genre||"Series")}${eps?" · "+eps+" episodes":""}</span></div>
+        <div class="poster-watched"><div class="poster-bar"><div class="poster-fill" style="width:${pct}%"></div></div><span>${pct}% watched</span></div>
+        </div></div>`};
+    body.innerHTML=(cont.length?
+      `<div class="poster-row">${cont.map(card).join("")}</div>`:
+      (all.length?`<div class="empty-state"><div class="es-ico">𓆣</div><h4>Nothing matches this filter</h4>
+       <p>No series in your library matches yet. Try All, or tag a series genre (for example Documentary or Season 1) in My Library.</p></div>`
+      :`<div class="empty-state"><div class="es-ico">𓆣</div><h4>Your library is empty</h4>
+       <p>Paste episode links in the queue panel, play them back to back, then save the queue as a series — it will appear here with its poster.</p>
+       <button class="fbtn on" id="emptyAddBtn">＋ Add your first series</button></div>`))
+      +`<h3>💡 Recommended for you</h3>`+(recs.length?
+      `<div class="poster-row">${recs.map(card).join("")}</div>`:
+      `<small class="dim">Rate your series with stars and we will recommend from those.</small>`);
+    const ea=$("emptyAddBtn");if(ea)ea.onclick=()=>switchTab("library");
+    body.querySelectorAll("[data-bookmark]").forEach(el=>el.onclick=e=>{
+      e.stopPropagation();const x=seriesById(el.dataset.bookmark);
+      if(x){x.list="want";save();el.textContent="✓";el.title="In Bookmarks (Want to Watch)";syncChrome()}});
   }
   else if(tab==="library"){
     body.innerHTML=`
     <div class="feat-row">
-      <input class="finput" id="libSearch" placeholder="🔍 دور في المكتبة" style="flex:1">
-      <input class="finput" id="newName" placeholder="اسم المسلسل">
-      <input class="finput" id="newPoster" placeholder="لينك البوستر (اختياري)" style="direction:ltr">
-      <input class="finput" id="newGenre" placeholder="النوع (دراما/رعب...)">
-      <button class="fbtn on" id="addSeries">+ ضيف المسلسل الحالي</button>
-      <button class="fbtn" id="metaBtn">🎞 هات بوستر/نبذة</button>
+      <input class="finput" id="libSearch" placeholder="🔍 Search your library" style="flex:1">
+      <input class="finput" id="newName" placeholder="Series name">
+      <input class="finput" id="newPoster" placeholder="Poster link (optional)" style="direction:ltr">
+      <input class="finput" id="newGenre" placeholder="Genre (drama, horror...)">
+      <button class="fbtn on" id="addSeries">+ Add current queue as a series</button>
+      <button class="fbtn" id="metaBtn">🎞 Fetch poster / overview</button>
     </div>
-    <small class="dim">«ضيف المسلسل الحالي» بيحفظ قائمة الحلقات اللي في خانة الروابط دلوقتي كمسلسل في مكتبة بروفايل ${esc(DB.current)}.</small>
+    <small class="dim">“Add current queue as a series” saves the episode links currently in the queue box as a series in ${esc(DB.current)}'s library.</small>
     <div class="lib-grid" id="libGrid" style="margin-top:10px"></div>`;
     const draw=q=>{
       $("libGrid").innerHTML=lib.filter(s=>!q||s.name.includes(q)||(s.genre||"").includes(q)).map(s=>`
       <div class="lib-item"><img src="${esc(s.poster||"")}" onerror="this.style.opacity=.25">
-        <div style="font-weight:800;margin:6px 0">${esc(s.name)} <small class="dim">${esc(s.genre||"")}</small></div>
+        <div class="lib-title">${esc(s.name)} <small class="dim" style="font-family:inherit;font-size:12.5px">${esc(s.genre||"")}</small></div>
         <div>${[1,2,3,4,5].map(n=>`<span data-star="${s.id}:${n}" style="cursor:pointer;font-size:18px;color:${n<=(s.stars||0)?"#f59e0b":"#475569"}">★</span>`).join("")}</div>
         <div class="feat-row">
-          <button class="fbtn on" data-play="${s.id}">▶ شغّل</button>
+          <button class="fbtn on" data-play="${s.id}">▶ Play</button>
           <select class="finput" data-list="${s.id}">
-            ${[["","بدون قائمة"],["want","عايز أشوفه"],["fav","المفضلة"],["done","خلصته"]].map(([v,t])=>`<option value="${v}" ${s.list===v?"selected":""}>${t}</option>`).join("")}
+            ${[["","No list"],["want","Want to Watch"],["fav","Favorites"],["done","Finished"]].map(([v,t])=>`<option value="${v}" ${s.list===v?"selected":""}>${t}</option>`).join("")}
           </select>
-          <label><input type="checkbox" data-kids="${s.id}" ${s.kids?"checked":""}> أطفال</label>
+          <label><input type="checkbox" data-kids="${s.id}" ${s.kids?"checked":""}> Kids</label>
           <button class="fbtn" data-del="${s.id}">🗑</button>
         </div>
         <div class="feat-row">
-          <label><small class="dim">تخطي مقدمة (ث)</small> <input class="finput" type="number" style="width:70px" data-skip="${s.id}" value="${s.skipIntro??S().skipIntro}"></label>
-          <label><small class="dim">تخطي تتر (ث قبل النهاية)</small> <input class="finput" type="number" style="width:70px" data-credits="${s.id}" value="${s.credits??S().credits}"></label>
+          <label><small class="dim">Skip intro (sec)</small> <input class="finput" type="number" style="width:70px" data-skip="${s.id}" value="${s.skipIntro??S().skipIntro}"></label>
+          <label><small class="dim">Skip credits (sec before end)</small> <input class="finput" type="number" style="width:70px" data-credits="${s.id}" value="${s.credits??S().credits}"></label>
         </div>
-        <div class="feat-row"><button class="fbtn" data-recap="${s.id}">📜 ملخص</button>
-        <button class="fbtn" data-remind="${s.id}">⏰ تذكير أسبوعي</button>
-        <small class="dim">${s.remindDay!=null?"يوم "+["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][s.remindDay]:""}</small></div>
+        <div class="feat-row"><button class="fbtn" data-recap="${s.id}">📜 Recap</button>
+        <button class="fbtn" data-remind="${s.id}">⏰ Weekly reminder</button>
+        <small class="dim">${s.remindDay!=null?["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][s.remindDay]:""}</small></div>
         ${s.overview?`<small class="dim">${esc(s.overview)}</small>`:""}
-      </div>`).join("")||'<small class="dim">المكتبة فاضية.</small>';
+      </div>`).join("")||'<small class="dim">Your library is empty.</small>';
       bindLib();
     };
     draw("");
     $("libSearch").oninput=e=>draw(e.target.value.trim());
     $("addSeries").onclick=()=>{
-      const name=$("newName").value.trim()||prompt("اسم المسلسل؟");if(!name)return;
+      const name=$("newName").value.trim()||prompt("Series name?");if(!name)return;
       P().library.push({id:"s"+Date.now(),name,poster:$("newPoster").value.trim(),genre:$("newGenre").value.trim(),
         episodes:$("links").value,stars:0,list:"",kids:false,updated:Date.now()});
       save();renderBody("library");
     };
     $("metaBtn").onclick=async()=>{
-      const name=$("newName").value.trim();if(!name){alert("اكتب اسم المسلسل الأول");return}
+      const name=$("newName").value.trim();if(!name){alert("Enter the series name first");return}
       try{
         let poster="",overview="";
         if(S().tmdbKey){
@@ -170,16 +296,16 @@ function renderBody(tab){
           overview=(d.summary||"").replace(/<[^>]+>/g,"");
         }
         if(poster)$("newPoster").value=poster;
-        alert(overview?("النبذة: "+overview.slice(0,400)):"ملقتش بيانات، جرّب الاسم بالإنجليزي أو حط مفتاح TMDB في الإعدادات.");
+        alert(overview?("Overview: "+overview.slice(0,400)):"No data found — try the English title, or add a TMDB key in Settings.");
         if(overview){const s=P().library.find(x=>x.name===name);if(s){s.overview=overview;s.poster=poster||s.poster;save()}}
-      }catch(e){alert("معرفتش أجيب البيانات دلوقتي (نت؟)")}
+      }catch(e){alert("Could not fetch that data right now (connection?)")}
     };
   }
   else if(tab==="lists"){
-    body.innerHTML=["want","fav","done"].map(k=>`<h3>${{want:"📌 عايز أشوفه",fav:"❤️ المفضلة",done:"✅ خلصته"}[k]}</h3>
+    body.innerHTML=["want","fav","done"].map(k=>`<h3>${{want:"📌 Want to Watch",fav:"❤️ Favorites",done:"✅ Finished"}[k]}</h3>
       <div id="list-${k}">${lib.filter(s=>s.list===k).map(s=>`<div class="feat-row" draggable="true" data-drag="${s.id}" style="border:1px solid var(--line,#263244);border-radius:10px;padding:8px">
-        <span>⠿</span><b>${esc(s.name)}</b><button class="fbtn on" data-play="${s.id}">▶</button></div>`).join("")||'<small class="dim">فاضية</small>'}</div>`).join("")
-      +'<small class="dim">اسحب العناصر عشان ترتبها يدويًا.</small>';
+        <span>⠿</span><b>${esc(s.name)}</b><button class="fbtn on" data-play="${s.id}">▶</button></div>`).join("")||'<small class="dim">Empty</small>'}</div>`).join("")
+      +'<small class="dim">Drag items to reorder them manually.</small>';
     body.querySelectorAll("[data-drag]").forEach(el=>{
       el.ondragstart=e=>e.dataTransfer.setData("text",el.dataset.drag);
       el.ondragover=e=>e.preventDefault();
@@ -193,109 +319,115 @@ function renderBody(tab){
     let streak=0;const d=new Date();
     while(st.days[d.toISOString().slice(0,10)]){streak++;d.setDate(d.getDate()-1)}
     body.innerHTML=`<div class="feat-row" style="font-size:17px">
-      <span>⏱ ساعات مشاهدة: <b>${(st.seconds/3600).toFixed(1)}</b></span>
-      <span>🏆 أكتر مسلسل: <b>${esc(top?top[0]:"—")}</b></span>
-      <span>🔥 أيام متتالية: <b>${streak}</b></span></div>
-      <h3>💬 اقتباسات محفوظة</h3>${DB.quotes.map(q=>`<div>“${esc(q.text)}” <small class="dim">${esc(q.title)} @ ${fmtT(q.time)}</small></div>`).join("")||'<small class="dim">مفيش لسه</small>'}
-      <h3>🎬 مشاهد مفضلة</h3>${DB.clips.map(c=>`<div>${esc(c.title)} <small class="dim">${fmtT(c.start)} ← ${fmtT(c.end)}</small></div>`).join("")||'<small class="dim">مفيش لسه</small>'}`;
+      <span>⏱ Hours watched: <b>${(st.seconds/3600).toFixed(1)}</b></span>
+      <span>🏆 Most-watched series: <b>${esc(top?top[0]:"—")}</b></span>
+      <span>🔥 Day streak: <b>${streak}</b></span></div>
+      <h3>💬 Saved quotes</h3>${DB.quotes.map(q=>`<div>“${esc(q.text)}” <small class="dim">${esc(q.title)} @ ${fmtT(q.time)}</small></div>`).join("")||'<small class="dim">None yet</small>'}
+      <h3>🎬 Favorite scenes</h3>${DB.clips.map(c=>`<div>${esc(c.title)} <small class="dim">${fmtT(c.start)} ← ${fmtT(c.end)}</small></div>`).join("")||'<small class="dim">None yet</small>'}`;
   }
   else if(tab==="tools"){
     body.innerHTML=`
     <div class="feat-row">
-      <button class="fbtn" id="skipIntroBtn">⏩ تخطي المقدمة</button>
-      <button class="fbtn" id="cinemaBtn">🎦 وضع السينما</button>
-      <button class="fbtn" id="audioBtn">🎧 صوت بس</button>
-      <button class="fbtn" id="shotBtn">📸 سكرين شوت</button>
-      <button class="fbtn" id="quoteBtn">💬 احفظ اقتباس</button>
-      <button class="fbtn" id="clipBtn">🎬 احفظ مشهد</button>
-      <button class="fbtn" id="markerBtn">⚠️ علامة مشهد صعب</button>
-      <button class="fbtn" id="topBtn">📌 فوق الكل</button>
-      <button class="fbtn" id="miniBtn">🪟 نافذة صغيرة</button>
-      <button class="fbtn" id="secondBtn">🖥 شاشة تانية</button>
-      <button class="fbtn" id="remoteBtn">📱 ريموت الموبايل</button>
-      <button class="fbtn" id="togetherBtn">👥 نتفرج سوا</button>
+      <button class="fbtn" id="skipIntroBtn">⏩ Skip intro</button>
+      <button class="fbtn" id="cinemaBtn">🎦 Cinema mode</button>
+      <button class="fbtn" id="audioBtn">🎧 Audio only</button>
+      <button class="fbtn" id="shotBtn">📸 Screenshot</button>
+      <button class="fbtn" id="quoteBtn">💬 Save quote</button>
+      <button class="fbtn" id="clipBtn">🎬 Save scene</button>
+      <button class="fbtn" id="markerBtn">⚠️ Difficult-scene marker</button>
+      <button class="fbtn" id="topBtn">📌 Always on top</button>
+      <button class="fbtn" id="miniBtn">🪟 Mini window</button>
+      <button class="fbtn" id="secondBtn">🖥 Second screen</button>
+      <button class="fbtn" id="remoteBtn">📱 Phone remote</button>
+      <button class="fbtn" id="togetherBtn">👥 Watch together</button>
     </div>
     <div class="feat-row">
-      <label>سرعة التشغيل <select class="finput" id="speedSel">${[0.75,1,1.25,1.5,2].map(v=>`<option ${v===1?"selected":""}>${v}</option>`).join("")}</select></label>
-      <label>مؤقّت نوم (دقايق، 0=مقفول) <input class="finput" id="sleepInput" type="number" style="width:80px" value="${S().sleepMin||0}"></label>
-      <button class="fbtn" id="sleepBtn">😴 فعّل</button>
-      <label><input type="checkbox" id="marathonChk" ${S().marathon?"checked":""}> 🏃 ماراثون (عدّاد 10 ثواني بين الحلقات)</label>
-      <label><input type="checkbox" id="dataSaverChk" ${S().dataSaver?"checked":""}> 📉 توفير بيانات (آخر سيرفر)</label>
+      <label>Playback speed <select class="finput" id="speedSel">${[0.75,1,1.25,1.5,2].map(v=>`<option ${v===1?"selected":""}>${v}</option>`).join("")}</select></label>
+      <label>Sleep timer (minutes, 0 = off) <input class="finput" id="sleepInput" type="number" style="width:80px" value="${S().sleepMin||0}"></label>
+      <button class="fbtn" id="sleepBtn">😴 Set</button>
+      <label><input type="checkbox" id="marathonChk" ${S().marathon?"checked":""}> 🏃 Marathon (10-second countdown between episodes)</label>
+      <label><input type="checkbox" id="dataSaverChk" ${S().dataSaver?"checked":""}> 📉 Data saver (prefer last server)</label>
     </div>
     <div class="feat-row">
-      <button class="fbtn" id="localBtn">📁 ضيف ملفات فيديو من الجهاز</button>
+      <button class="fbtn" id="localBtn">📁 Add video files from this device</button>
       <input type="file" id="localFiles" accept="video/*" multiple hidden>
-      <button class="fbtn" id="srtBtn">💬 ترجمة .srt</button>
+      <button class="fbtn" id="srtBtn">💬 Subtitles .srt</button>
       <input type="file" id="srtFile" accept=".srt" hidden>
-      <input class="finput" id="dlgSearch" placeholder="🔍 دور في الحوار/الملاحظات" style="flex:1">
-      <button class="fbtn" id="dlgBtn">دور</button>
+      <input class="finput" id="dlgSearch" placeholder="🔍 Search dialogue / notes" style="flex:1">
+      <button class="fbtn" id="dlgBtn">Search</button>
     </div>
     <div class="feat-row">
-      <label>تقييم الحلقة الحالية ${[1,2,3,4,5].map(n=>`<span data-eprate="${n}" style="cursor:pointer;font-size:18px;color:#475569">★</span>`).join("")}</label>
-      <input class="finput" id="epNote" placeholder="ملاحظة على الحلقة" style="flex:1">
-      <button class="fbtn" id="epNoteBtn">احفظ</button>
+      <label>Rate the current episode ${[1,2,3,4,5].map(n=>`<span data-eprate="${n}" style="cursor:pointer;font-size:18px;color:#475569">★</span>`).join("")}</label>
+      <input class="finput" id="epNote" placeholder="Note on this episode" style="flex:1">
+      <button class="fbtn" id="epNoteBtn">Save</button>
     </div>
     <div id="toolMsg"></div>
-    <small class="dim">اختصارات: مسافة تشغيل/إيقاف، الأسهم تقديم/ترجيع 10 ثواني، N اللي بعدها، P اللي قبلها، F ملء شاشة، Ctrl+Shift+Space من أي مكان. التحكم الكامل في ملفات الفيديو المباشرة والمحلية؛ إطارات المواقع التانية المتصفح بيمنع التحكم فيها من برّه.</small>`;
+    <small class="dim">Shortcuts: Space play/pause, arrow keys seek 10 seconds, N next, P previous, F fullscreen, Ctrl+Shift+Space from anywhere. Full control works for direct and local video files; other sites' embedded frames cannot be controlled from outside by the browser.</small>`;
     bindTools();
   }
   else if(tab==="settings"){
     body.innerHTML=`
-    <div class="feat-row"><label>تخطي مقدمة افتراضي (ث) <input class="finput" id="setSkip" type="number" value="${S().skipIntro}"></label>
-    <label>تخطي تتر (ث) <input class="finput" id="setCredits" type="number" value="${S().credits}"></label>
-    <label><input type="checkbox" id="setNotify" ${S().notifyNew?"checked":""}> تنبيه حلقة جديدة</label></div>
-    <div class="feat-row"><input class="finput" id="tmdbKey" placeholder="مفتاح TMDB (اختياري)" value="${esc(S().tmdbKey||"")}" style="flex:1;direction:ltr">
-    <input class="finput" id="gistToken" placeholder="GitHub Gist token للمزامنة (اختياري)" value="${esc(S().gistToken||"")}" style="flex:1;direction:ltr">
+    <div class="feat-row"><label>Default skip intro (sec) <input class="finput" id="setSkip" type="number" value="${S().skipIntro}"></label>
+    <label>Skip credits (sec) <input class="finput" id="setCredits" type="number" value="${S().credits}"></label>
+    <label><input type="checkbox" id="setNotify" ${S().notifyNew?"checked":""}> New-episode notifications</label></div>
+    <div class="feat-row"><input class="finput" id="tmdbKey" placeholder="TMDB key (optional)" value="${esc(S().tmdbKey||"")}" style="flex:1;direction:ltr">
+    <input class="finput" id="gistToken" placeholder="GitHub Gist token for sync (optional)" value="${esc(S().gistToken||"")}" style="flex:1;direction:ltr">
     <input class="finput" id="gistId" placeholder="Gist ID" value="${esc(S().gistId||"")}" style="direction:ltr"></div>
     <div class="feat-row">
-      <button class="fbtn on" id="saveSettings">احفظ الإعدادات</button>
-      <button class="fbtn" id="exportBtn">⬇ تصدير نسخة احتياطية JSON</button>
-      <button class="fbtn" id="importBtn">⬆ استيراد</button><input type="file" id="importFile" accept=".json" hidden>
-      <button class="fbtn" id="gistUp">☁ ارفع مزامنة Gist</button>
-      <button class="fbtn" id="gistDown">☁ نزّل مزامنة Gist</button>
+      <button class="fbtn" id="editProfileBtn">🪲 Edit my profile (name / avatar)</button>
+      <small class="dim">Profiles, library and progress are saved on this device only. Online sync below is optional and uses your own GitHub Gist token — nothing is sent anywhere by default, and no account or credentials are built in.</small>
+    </div>
+    <div class="feat-row">
+      <button class="fbtn on" id="saveSettings">Save settings</button>
+      <button class="fbtn" id="exportBtn">⬇ Export JSON backup</button>
+      <button class="fbtn" id="importBtn">⬆ Import</button><input type="file" id="importFile" accept=".json" hidden>
+      <button class="fbtn" id="gistUp">☁ Upload Gist sync</button>
+      <button class="fbtn" id="gistDown">☁ Download Gist sync</button>
     </div><div id="setMsg"></div>`;
+    $("editProfileBtn").onclick=()=>showProfileModal("edit");
     $("saveSettings").onclick=()=>{S().skipIntro=+$("setSkip").value||85;S().credits=+$("setCredits").value||0;
       S().notifyNew=$("setNotify").checked;S().tmdbKey=$("tmdbKey").value.trim();
-      S().gistToken=$("gistToken").value.trim();S().gistId=$("gistId").value.trim();save();$("setMsg").textContent="✅ اتحفظ"};
+      S().gistToken=$("gistToken").value.trim();S().gistId=$("gistId").value.trim();save();$("setMsg").textContent="✅ Saved"};
     $("exportBtn").onclick=()=>{
       const blob=new Blob([JSON.stringify({features:DB,player:playerState()},null,2)],{type:"application/json"});
       const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="halqat-backup.json";a.click();};
     $("importBtn").onclick=()=>$("importFile").click();
     $("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;
-      const d=JSON.parse(await f.text());if(d.features){DB=d.features;save();renderProfiles();renderBody("settings");alert("✅ استوردنا النسخة")}};
+      const d=JSON.parse(await f.text());if(d.features){DB=d.features;save();renderProfiles();renderBody("settings");alert("✅ Backup imported")}};
     const gist=async(up)=>{
-      if(!S().gistToken){alert("حط Gist token الأول");return}
+      if(!S().gistToken){alert("Add a Gist token first");return}
       const headers={Authorization:"Bearer "+S().gistToken,"Content-Type":"application/json"};
       if(up){
         const payload={description:"Scarab Player sync",public:false,files:{"halqat-sync.json":{content:JSON.stringify(DB)}}};
         const r=await fetch(S().gistId?"https://api.github.com/gists/"+S().gistId:"https://api.github.com/gists",
           {method:S().gistId?"PATCH":"POST",headers,body:JSON.stringify(payload)});
-        const d=await r.json();if(d.id){S().gistId=d.id;save();$("gistId").value=d.id;alert("✅ اترفعت المزامنة")}
-        else alert("فشلت المزامنة");
+        const d=await r.json();if(d.id){S().gistId=d.id;save();$("gistId").value=d.id;alert("✅ Sync uploaded")}
+        else alert("Sync failed");
       }else{
-        if(!S().gistId){alert("حط Gist ID");return}
+        if(!S().gistId){alert("Add a Gist ID");return}
         const r=await fetch("https://api.github.com/gists/"+S().gistId,{headers});
         const d=await r.json();const c=d.files&&d.files["halqat-sync.json"]&&d.files["halqat-sync.json"].content;
-        if(c){DB=JSON.parse(c);save();renderProfiles();alert("✅ نزلت المزامنة")}else alert("ملقتش ملف المزامنة");
+        if(c){DB=JSON.parse(c);save();renderProfiles();alert("✅ Sync downloaded")}else alert("Sync file not found");
       }};
     $("gistUp").onclick=()=>gist(true);$("gistDown").onclick=()=>gist(false);
   }
   body.querySelectorAll("[data-play]").forEach(el=>el.onclick=()=>{const s=seriesById(el.dataset.play);if(s)playSeries(s)});
+  syncChrome();
 }
 function bindLib(){
   document.querySelectorAll("[data-star]").forEach(el=>el.onclick=()=>{
     const [id,n]=el.dataset.star.split(":");const s=seriesById(id);if(s){s.stars=+n;save();renderBody("library")}});
   document.querySelectorAll("[data-list]").forEach(el=>el.onchange=()=>{const s=seriesById(el.dataset.list);if(s){s.list=el.value;save()}});
   document.querySelectorAll("[data-kids]").forEach(el=>el.onchange=()=>{const s=seriesById(el.dataset.kids);if(s){s.kids=el.checked;save()}});
-  document.querySelectorAll("[data-del]").forEach(el=>el.onclick=()=>{if(confirm("تمسح المسلسل من المكتبة؟")){
+  document.querySelectorAll("[data-del]").forEach(el=>el.onclick=()=>{if(confirm("Remove this series from your library?")){
     P().library=P().library.filter(s=>s.id!==el.dataset.del);save();renderBody("library")}});
   document.querySelectorAll("[data-skip]").forEach(el=>el.onchange=()=>{const s=seriesById(el.dataset.skip);if(s){s.skipIntro=+el.value;save()}});
   document.querySelectorAll("[data-credits]").forEach(el=>el.onchange=()=>{const s=seriesById(el.dataset.credits);if(s){s.credits=+el.value;save()}});
   document.querySelectorAll("[data-recap]").forEach(el=>el.onclick=()=>{
-    const t=prompt("ملخص الحلقة اللي فاتت (هيظهر قبل التشغيل):",DB.recaps[el.dataset.recap]||"");
+    const t=prompt("Recap of the previous episode (shown before playback):",DB.recaps[el.dataset.recap]||"");
     if(t!=null){DB.recaps[el.dataset.recap]=t;save()}});
   document.querySelectorAll("[data-remind]").forEach(el=>el.onclick=()=>{
-    const d=prompt("يوم التذكير الأسبوعي (0=الأحد ... 6=السبت)");if(d==null)return;
+    const d=prompt("Weekly reminder day (0 = Sunday ... 6 = Saturday)");if(d==null)return;
     const s=seriesById(el.dataset.remind);if(s){s.remindDay=Math.min(6,Math.max(0,+d||0));save();renderBody("library")}});
   document.querySelectorAll("#libGrid [data-play]").forEach(el=>el.onclick=()=>{const s=seriesById(el.dataset.play);if(s)playSeries(s)});
 }
@@ -312,49 +444,49 @@ function togglePlay(){const v=video();if(v){v.paused?v.play():v.pause();return t
 function bindTools(){
   const msg=t=>{$("toolMsg").innerHTML=t};
   $("skipIntroBtn").onclick=()=>{const s=seriesById(currentSeriesId);
-    if(!seekBy((s&&s.skipIntro)||S().skipIntro||85))msg("التخطي بيشتغل مع ملفات الفيديو المباشرة والمحلية بس.")};
+    if(!seekBy((s&&s.skipIntro)||S().skipIntro||85))msg("Skipping works with direct and local video files only.")};
   $("cinemaBtn").onclick=()=>{document.body.classList.toggle("cinema");document.body.classList.add("show-ui");
     clearTimeout(cinemaTimer);cinemaTimer=setTimeout(()=>document.body.classList.remove("show-ui"),2500)};
   $("audioBtn").onclick=()=>document.body.classList.toggle("audio-only");
-  $("shotBtn").onclick=async()=>{const v=video();if(!v){msg("السكرين شوت لملفات الفيديو المباشرة والمحلية بس، إطارات المواقع ممنوعة.");return}
+  $("shotBtn").onclick=async()=>{const v=video();if(!v){msg("Screenshots work with direct and local video files only; embedded site frames cannot be captured.");return}
     const c=document.createElement("canvas");c.width=v.videoWidth;c.height=v.videoHeight;
     try{c.getContext("2d").drawImage(v,0,0);const url=c.toDataURL("image/png");
-      if(window.halqat)msg("📸 اتحفظت في: "+await halqat.saveScreenshot(url));
+      if(window.halqat)msg("📸 Saved to: "+await halqat.saveScreenshot(url));
       else{const a=document.createElement("a");a.href=url;a.download="halqat-shot.png";a.click()}
-    }catch(e){msg("المصدر مانع التقاط الصورة (CORS).")}};
-  $("quoteBtn").onclick=()=>{const v=video();const text=subOv.textContent||prompt("اكتب الاقتباس");
-    if(!text)return;DB.quotes.push({text,title:curTitle(),time:v?v.currentTime:0});save();msg("💬 اتحفظ الاقتباس")};
-  $("clipBtn").onclick=()=>{const v=video();if(!v){msg("المشاهد المفضلة لملفات الفيديو المباشرة/المحلية.");return}
-    if(!window._clipStart){window._clipStart=v.currentTime;msg("🎬 بداية المشهد "+fmtT(v.currentTime)+" — دوس تاني عند النهاية")}
-    else{DB.clips.push({title:curTitle(),start:window._clipStart,end:v.currentTime});window._clipStart=null;save();msg("🎬 اتحفظ المشهد")}};
-  $("markerBtn").onclick=()=>{const v=video();if(!v){msg("العلامات لملفات الفيديو المباشرة/المحلية.");return}
-    const key=curTitle();(DB.markers[key]=DB.markers[key]||[]).push({time:v.currentTime,label:prompt("اسم المشهد الصعب")||"مشهد صعب"});
-    save();msg("⚠️ اتحفظت العلامة عند "+fmtT(v.currentTime)+" — هتظهر زرار تخطي لما تقرب منها")};
-  $("topBtn").onclick=async()=>{if(window.halqat)msg(await halqat.toggleTop()?"📌 فوق الكل شغال":"📌 فوق الكل اتلغى")};
+    }catch(e){msg("The source blocks image capture (CORS).")}};
+  $("quoteBtn").onclick=()=>{const v=video();const text=subOv.textContent||prompt("Type the quote");
+    if(!text)return;DB.quotes.push({text,title:curTitle(),time:v?v.currentTime:0});save();msg("💬 Quote saved")};
+  $("clipBtn").onclick=()=>{const v=video();if(!v){msg("Favorite scenes work with direct/local video files.");return}
+    if(!window._clipStart){window._clipStart=v.currentTime;msg("🎬 Scene start "+fmtT(v.currentTime)+" — press again at the end")}
+    else{DB.clips.push({title:curTitle(),start:window._clipStart,end:v.currentTime});window._clipStart=null;save();msg("🎬 Scene saved")}};
+  $("markerBtn").onclick=()=>{const v=video();if(!v){msg("Markers work with direct/local video files.");return}
+    const key=curTitle();(DB.markers[key]=DB.markers[key]||[]).push({time:v.currentTime,label:prompt("Name this difficult scene")||"Difficult scene"});
+    save();msg("⚠️ Marker saved at "+fmtT(v.currentTime)+" — you will be offered a skip when you reach it")};
+  $("topBtn").onclick=async()=>{if(window.halqat)msg(await halqat.toggleTop()?"📌 Always on top is on":"📌 Always on top is off")};
   $("miniBtn").onclick=()=>{if(window.halqat)halqat.mini()};
   $("secondBtn").onclick=async()=>{if(window.halqat){const r=await halqat.secondScreen();
-    msg(r.displays>1?"🖥 فتحنا نافذة عرض على الشاشة التانية":"🖥 عندك شاشة واحدة بس، فتحنا نافذة عرض عليها")}};
-  $("remoteBtn").onclick=async()=>{if(!window.halqat){msg("الريموت بيشتغل في برنامج الـPC.");return}
+    msg(r.displays>1?"🖥 Opened a display window on your second screen":"🖥 You have one screen, so we opened a display window on it")}};
+  $("remoteBtn").onclick=async()=>{if(!window.halqat){msg("The phone remote works in the desktop app.");return}
     const r=await halqat.remoteStart();
-    msg(`📱 افتح من موبايلك (نفس الواي فاي): <b dir="ltr">${esc(r.url)}</b><br>
+    msg(`📱 Open this on your phone (same Wi-Fi): <b dir="ltr">${esc(r.url)}</b><br>
       <img alt="QR" src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(r.url)}">`)};
   $("togetherBtn").onclick=()=>{
     const st=playerState();const code=btoa(unescape(encodeURIComponent(JSON.stringify(
       {title:curTitle(),index:st.index,time:video()?Math.floor(video().currentTime):0,at:Date.now()}))));
-    msg(`👥 كود المشاهدة سوا (ابعته لصاحبك يلزقه هنا):<br><textarea class="finput" style="width:100%;direction:ltr" rows="2">${code}</textarea>
-      <div class="feat-row"><input class="finput" id="joinCode" placeholder="الزق كود صاحبك" style="flex:1;direction:ltr">
-      <button class="fbtn" id="joinBtn">زامن</button></div>
-      <small class="dim">مزامنة يدوية بالكود: بتظبط الحلقة والوقت لحظة اللزق، من غير سيرفر وسيط.</small>`);
+    msg(`👥 Watch-together code (send it to a friend to paste here):<br><textarea class="finput" style="width:100%;direction:ltr" rows="2">${code}</textarea>
+      <div class="feat-row"><input class="finput" id="joinCode" placeholder="Paste your friend's code" style="flex:1;direction:ltr">
+      <button class="fbtn" id="joinBtn">Sync</button></div>
+      <small class="dim">Manual code sync: it aligns the episode and time the moment you paste, with no server in between.</small>`);
     $("joinBtn").onclick=()=>{try{const d=JSON.parse(decodeURIComponent(escape(atob($("joinCode").value.trim()))));
       const drift=Math.floor((Date.now()-d.at)/1000);const v=video();
-      if(v)v.currentTime=(d.time||0)+drift;msg("👥 اتزامنا على "+esc(d.title||"")+" عند "+fmtT((d.time||0)+drift));
-    }catch(e){msg("الكود مش صالح")}};
+      if(v)v.currentTime=(d.time||0)+drift;msg("👥 Synced to "+esc(d.title||"")+" at "+fmtT((d.time||0)+drift));
+    }catch(e){msg("That code is not valid")}};
   };
-  $("speedSel").onchange=e=>{const v=video();if(v)v.playbackRate=+e.target.value;else msg("السرعة لملفات الفيديو المباشرة/المحلية.")};
+  $("speedSel").onchange=e=>{const v=video();if(v)v.playbackRate=+e.target.value;else msg("Playback speed works with direct/local video files.")};
   $("sleepBtn").onclick=()=>{const m=+$("sleepInput").value||0;S().sleepMin=m;save();
     clearTimeout(sleepTimer);
-    if(m>0){sleepTimer=setTimeout(()=>{const v=video();if(v)v.pause();notify("Scarab Player","مؤقّت النوم وقّف التشغيل 😴")},m*60000);
-      msg("😴 هيوقف بعد "+m+" دقيقة")}else msg("مؤقّت النوم مقفول")};
+    if(m>0){sleepTimer=setTimeout(()=>{const v=video();if(v)v.pause();notify("Scarab Player","Sleep timer paused playback 😴")},m*60000);
+      msg("😴 Playback will pause in "+m+" minute(s)")}else msg("Sleep timer is off")};
   $("marathonChk").onchange=e=>{S().marathon=e.target.checked;save()};
   $("dataSaverChk").onchange=e=>{S().dataSaver=e.target.checked;save()};
   $("localBtn").onclick=()=>$("localFiles").click();
@@ -364,26 +496,26 @@ function bindTools(){
       return f.name.replace(/\.[^.]+$/,"")+" | "+(p?"file:///"+p.replace(/\\/g,"/"):URL.createObjectURL(f));
     });
     $("links").value=($("links").value.trim()?$("links").value.trim()+"\n":"")+lines.join("\n");
-    msg("📁 اتضافت "+lines.length+" ملف للقائمة. دوس «شغّل القائمة».")};
+    msg("📁 Added "+lines.length+" file(s) to the queue. Press “Play queue”.")};
   $("srtBtn").onclick=()=>$("srtFile").click();
   $("srtFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;
     const text=await f.text();subsCues=parseSrt(text);DB.subs[curTitle()]=text;save();
-    msg("💬 اتحمّلت الترجمة ("+subsCues.length+" سطر)")};
+    msg("💬 Subtitles loaded ("+subsCues.length+" lines)")};
   $("dlgBtn").onclick=()=>{
     const q=$("dlgSearch").value.trim();if(!q)return;const hits=[];
     Object.entries(DB.subs).forEach(([title,text])=>parseSrt(text).forEach(c=>{
       if(c.text.includes(q))hits.push({title,time:c.start,text:c.text})}));
     DB.quotes.filter(x=>x.text.includes(q)).forEach(x=>hits.push(x));
     msg(hits.length?hits.slice(0,20).map(h=>`<div>“${esc(h.text)}” <small class="dim">${esc(h.title)} @ ${fmtT(h.time)}</small>
-      <button class="fbtn" data-jump="${h.time}">اقفز</button></div>`).join(""):"ملقتش حاجة.");
+      <button class="fbtn" data-jump="${h.time}">Jump</button></div>`).join(""):"Nothing found.");
     document.querySelectorAll("[data-jump]").forEach(b=>b.onclick=()=>{const v=video();if(v)v.currentTime=+b.dataset.jump});
   };
   document.querySelectorAll("[data-eprate]").forEach(el=>el.onclick=()=>{
     const s=seriesById(currentSeriesId);if(s){(s.ratings=s.ratings||{})[curTitle()]=+el.dataset.eprate;save()}
-    el.style.color="#f59e0b";msg("⭐ اتحفظ تقييم الحلقة")});
+    el.style.color="#f59e0b";msg("⭐ Episode rating saved")});
   $("epNoteBtn").onclick=()=>{const s=seriesById(currentSeriesId);
-    if(s){(s.notes=s.notes||{})[curTitle()]=$("epNote").value;save();msg("📝 اتحفظت الملاحظة")}
-    else msg("شغّل مسلسل من المكتبة الأول عشان الملاحظة تتحفظ عليه.")};
+    if(s){(s.notes=s.notes||{})[curTitle()]=$("epNote").value;save();msg("📝 Note saved")}
+    else msg("Play a series from your library first so the note can be saved on it.")};
 }
 function parseSrt(text){
   return text.replace(/\r/g,"").split(/\n\n+/).map(block=>{
@@ -400,7 +532,7 @@ setInterval(()=>{
   const v=video();const now=Date.now();const dt=Math.min(5,(now-lastTick)/1000);lastTick=now;
   if(v&&!v.paused){
     const st=P().stats;st.seconds+=dt;
-    const name=(seriesById(currentSeriesId)||{}).name||curTitle()||"غير معروف";
+    const name=(seriesById(currentSeriesId)||{}).name||curTitle()||"Unknown";
     st.bySeries[name]=(st.bySeries[name]||0)+dt;
     st.days[new Date().toISOString().slice(0,10)]=true;
     if(Math.random()<0.2)save();
@@ -411,7 +543,7 @@ setInterval(()=>{
     const marks=DB.markers[curTitle()]||[];
     const near=marks.find(m=>Math.abs(v.currentTime-m.time)<2);
     if(near&&!window._markShown){window._markShown=near.time;
-      if(confirm("⚠️ مشهد صعب جاي: "+near.label+"\nتخطيه؟"))v.currentTime=near.time+30;
+      if(confirm("⚠️ Difficult scene coming up: "+near.label+"\nSkip it?"))v.currentTime=near.time+30;
       setTimeout(()=>window._markShown=null,8000)}
     // next overlay + auto skip credits
     if(v.duration&&isFinite(v.duration)){
@@ -423,6 +555,16 @@ setInterval(()=>{
       }
     }
   }
+  const pp=document.getElementById("heroPlayPause");
+  if(pp)pp.innerHTML=(v&&!v.paused)?"&#10073;&#10073;":"&#9654;";
+  if(v&&isFinite(v.duration)&&v.duration>0){
+    const tc=document.getElementById("heroTimeCur"),td=document.getElementById("heroTimeDur"),pf=document.getElementById("progressFill");
+    if(tc)tc.textContent=fmtT(v.currentTime);
+    if(td)td.textContent=fmtT(v.duration);
+    if(pf)pf.style.width=Math.min(100,v.currentTime/v.duration*100)+"%";
+    const hv=document.getElementById("heroVol");
+    if(hv&&document.activeElement!==hv)hv.value=Math.round(v.volume*100);
+  }
   if(window.halqat)halqat.reportStatus({title:curTitle(),playing:!!(v&&!v.paused),
     time:v?Math.floor(v.currentTime):0,duration:v&&isFinite(v.duration)?Math.floor(v.duration):0,
     volume:v?v.volume:null,series:(seriesById(currentSeriesId)||{}).name||null});
@@ -432,10 +574,10 @@ let marathonBusy=false;
 function marathonCountdown(){
   if(marathonBusy)return;marathonBusy=true;
   let n=10;nextOv.style.display="block";
-  nextOv.querySelector("div").textContent="🏃 ماراثون: الحلقة الجاية بعد "+n;
+  nextOv.querySelector("div").textContent="🏃 Marathon: next episode in "+n;
   const iv=setInterval(()=>{n--;
     if(n<=0){clearInterval(iv);marathonBusy=false;nextOv.style.display="none";$("nextBtn").click()}
-    else nextOv.querySelector("div").textContent="🏃 ماراثون: الحلقة الجاية بعد "+n;
+    else nextOv.querySelector("div").textContent="🏃 Marathon: next episode in "+n;
   },1000);
   $("nextHideBtn").onclick=()=>{clearInterval(iv);marathonBusy=false;nextOv.style.display="none"};
 }
@@ -484,7 +626,7 @@ async function checkNewEpisodes(){
     if(s.remindDay!=null&&new Date().getDay()===s.remindDay){
       const k="reminded-"+s.id+"-"+new Date().toDateString();
       if(!localStorage.getItem(k)){localStorage.setItem(k,"1");
-        notify("Scarab Player","⏰ تذكير: حلقة جديدة من "+s.name+" النهاردة؟")}}
+        notify("Scarab Player","⏰ Reminder: a new episode of "+s.name+" today?")}}
   }
 }
 setTimeout(checkNewEpisodes,8000);
@@ -496,12 +638,251 @@ new MutationObserver(()=>{
   const a=origBanner.querySelector("a");
   if(a&&window.halqat&&!a.dataset.bound){a.dataset.bound="1";
     a.addEventListener("click",async e=>{e.preventDefault();
-      origBanner.textContent="⬇ بنزّل التحديث...";
-      try{await halqat.downloadUpdate(a.href)}catch(err){origBanner.textContent="فشل تنزيل التحديث: "+err.message}
+      origBanner.textContent="⬇ Downloading the update...";
+      try{await halqat.downloadUpdate(a.href)}catch(err){origBanner.textContent="Update download failed: "+err.message}
     })}
 }).observe(origBanner,{childList:true,subtree:true});
 
+
+/* ---------- v1.5.0 chrome: sidebar nav, pills, collections, up next, profiles ---------- */
+function switchTab(tab){curTab=tab;renderBody(tab);
+  const map={home:"home",library:"browse",lists:"collections",stats:"history",tools:"downloads",settings:"settings"};
+  if(map[tab]&&typeof setActiveNav==="function")setActiveNav(map[tab]);}
+function scrollToEl(el){if(el)el.scrollIntoView({behavior:"smooth",block:"start"})}
+function setActiveNav(nav){
+  document.querySelectorAll("[data-nav]").forEach(x=>x.classList.toggle("on",x.dataset.nav===nav));
+  const topMap={home:"home",browse:"series",episodes:"live",collections:"collections",bookmarks:"collections",downloads:"mylibrary",history:"mylibrary",settings:"mylibrary",help:"home"};
+  document.querySelectorAll("[data-topnav]").forEach(x=>x.classList.toggle("on",x.dataset.topnav===topMap[nav]));
+}
+document.querySelectorAll("[data-nav]").forEach(b=>b.onclick=()=>{
+  const nav=b.dataset.nav;
+  setActiveNav(nav);
+  if(nav==="home"){homeFilter="all";switchTab("home");document.querySelector(".main-col").scrollTo({top:0,behavior:"smooth"})}
+  else if(nav==="browse"){switchTab("library");scrollToEl($("featMount"))}
+  else if(nav==="episodes"){scrollToEl(document.getElementById("queuePanel"));const l=$("links");if(l)setTimeout(()=>l.focus(),350)}
+  else if(nav==="collections"){switchTab("lists");scrollToEl($("featMount"))}
+  else if(nav==="bookmarks"){switchTab("lists");scrollToEl($("featMount"))}
+  else if(nav==="downloads"){switchTab("tools");scrollToEl($("featMount"));
+    setTimeout(()=>{const lb=$("localBtn");if(lb)lb.focus()},350)}
+  else if(nav==="history"){switchTab("stats");scrollToEl($("featMount"))}
+  else if(nav==="tools"){switchTab("tools");scrollToEl($("featMount"))}
+  else if(nav==="settings"){switchTab("settings");scrollToEl($("featMount"))}
+  else if(nav==="help"){scrollToEl(document.querySelector(".hint"))}
+});
+document.querySelectorAll("[data-topnav]").forEach(b=>b.onclick=()=>{
+  const nav=b.dataset.topnav;
+  document.querySelectorAll("[data-topnav]").forEach(x=>x.classList.toggle("on",x===b));
+  if(nav==="home"){homeFilter="all";switchTab("home");setActiveNav("home");
+    document.querySelector(".main-col").scrollTo({top:0,behavior:"smooth"})}
+  else if(nav==="series"){switchTab("library");scrollToEl($("featMount"))}
+  else if(nav==="documentaries"){homeFilter="documentaries";switchTab("home");
+    scrollToEl(document.querySelector(".library-section"))}
+  else if(nav==="collections"){switchTab("lists");scrollToEl($("featMount"))}
+  else if(nav==="live"){document.querySelector(".main-col").scrollTo({top:0,behavior:"smooth"});
+    const r=$("resumeBtn");if(r)setTimeout(()=>r.click(),300)}
+  else if(nav==="mylibrary"){switchTab("library");scrollToEl($("featMount"))}
+});
+/* hero transport extras */
+const heroPP=$("heroPlayPause");
+if(heroPP)heroPP.onclick=()=>{
+  if(video()){togglePlay();return}
+  const r=$("resumeBtn");if(r){r.click();return}
+  const a=$("heroAddBtn");if(a)a.click();
+};
+const heroVol=$("heroVol");
+if(heroVol)heroVol.addEventListener("input",()=>{const v=video();if(v)v.volume=heroVol.value/100});
+const heroCC=$("heroCC"),heroSubs=$("heroSubs"),heroSettings=$("heroSettings");
+if(heroCC)heroCC.onclick=()=>{switchTab("tools");scrollToEl($("featMount"))};
+if(heroSubs)heroSubs.onclick=()=>{switchTab("tools");scrollToEl($("featMount"));
+  setTimeout(()=>{const sb=$("srtBtn");if(sb)sb.focus()},350)};
+if(heroSettings)heroSettings.onclick=()=>{switchTab("tools");scrollToEl($("featMount"))};
+const viewQueueBtn=$("viewQueueBtn");
+if(viewQueueBtn)viewQueueBtn.onclick=()=>{scrollToEl(document.getElementById("queuePanel"));
+  const l=$("links");if(l)setTimeout(()=>l.focus(),350)};
+function libraryFilter(q){switchTab("library");const s=$("libSearch");
+  if(s){s.value=q;s.dispatchEvent(new Event("input",{bubbles:true}))}scrollToEl($("featMount"))}
+const topSearch=document.getElementById("topSearch");
+if(topSearch)topSearch.addEventListener("input",()=>{
+  const q=topSearch.value.trim();
+  if(curTab!=="library"){switchTab("library")}
+  const s=$("libSearch");if(s){s.value=q;s.dispatchEvent(new Event("input",{bubbles:true}))}
+});
+document.addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(topSearch)topSearch.focus()}
+});
+function syncChrome(){
+  // profile chip
+  const prof=P()||{};
+  const pn=document.getElementById("profileName"),pa=document.getElementById("profileAvatar");
+  if(pn)pn.textContent=DB.current;
+  if(pa){pa.textContent=prof.avatar||"🪲";pa.style.borderColor=prof.color||"#d4af37";pa.style.background=(prof.color||"#d4af37")+"33"}
+  // collections (real lists + genres from this profile's library)
+  const lib=(P().library||[]).filter(s=>!DB.kidsMode||s.kids);
+  const box=document.getElementById("collectionsBox");
+  if(box){
+    const icons=["▲","❀","👁","⚱","𓋹"];
+    const genres=[...new Set(lib.map(s=>(s.genre||"").trim()).filter(Boolean))];
+    const entries=genres.slice(0,4).map(g=>({kind:"genre",key:g,label:g,n:lib.filter(x=>x.genre===g).length}));
+    const lists=[["want","Want to Watch"],["fav","Favorites"],["done","Finished"]];
+    for(const [k,label] of lists){
+      if(entries.length>=4)break;
+      entries.push({kind:"list",key:k,label,n:lib.filter(x=>x.list===k).length});
+    }
+    box.innerHTML=entries.map((e,i)=>
+      `<button class="collection-item${i===0?" on":""}" type="button" data-col-${e.kind}="${esc(e.key)}"><span class="nav-ico">${icons[i%icons.length]}</span><span class="nav-label">${esc(e.label)}</span>${i===0?'<span class="col-dot"></span>':`<span class="col-count">${e.n||""}</span>`}</button>`).join("");
+    box.querySelectorAll("[data-col-list]").forEach(el=>el.onclick=()=>{switchTab("lists");scrollToEl($("featMount"))});
+    box.querySelectorAll("[data-col-genre]").forEach(el=>el.onclick=()=>{
+      if(/document/i.test(el.dataset.colGenre)){homeFilter="documentaries";switchTab("home");
+        scrollToEl(document.querySelector(".library-section"))}
+      else libraryFilter(el.dataset.colGenre)});
+  }
+  // filter pills above the Episode Library
+  const pills=document.getElementById("genrePills");
+  if(pills){
+    const defs=[["All","all"],["Season 1","season1"],["Documentaries","documentaries"],["Most Watched","most"],["Newest","newest"]];
+    pills.innerHTML=defs.map(([label,key])=>
+      `<button class="pill${homeFilter===key&&curTab==="home"?" on":""}" type="button" data-pill="${key}">${label}</button>`).join("")
+      +`<button class="pill grid-toggle" type="button" id="gridToggle" title="Toggle card size" aria-label="Toggle card size">▦</button>`;
+    pills.querySelectorAll("[data-pill]").forEach(el=>el.onclick=()=>{
+      homeFilter=el.dataset.pill;switchTab("home")});
+    const gt=document.getElementById("gridToggle");
+    if(gt)gt.onclick=()=>{
+      const rows=document.querySelectorAll(".poster-row");
+      rows.forEach(r=>{r.style.gridTemplateColumns=r.style.gridTemplateColumns?"":"repeat(auto-fill,minmax(172px,1fr))"});
+    };
+  }
+  // rail library box
+  const sub=document.getElementById("railLibSub"),fill=document.getElementById("railLibFill");
+  if(sub)sub.textContent=lib.length?lib.length+" series · "+lib.reduce((a,s)=>a+(s.episodes||"").split("\n").filter(Boolean).length,0)+" episodes saved":"No series saved yet";
+  if(fill)fill.style.width=Math.min(100,lib.length*10)+"%";
+  syncQueueChrome();
+}
+function syncQueueChrome(){
+  const st=playerState(),items=st.items||[],i=(typeof st.index==="number"?st.index:-1);
+  const badge=document.getElementById("queueBadge");
+  if(badge){badge.textContent=items.length;badge.style.display=items.length?"":"none"}
+  const epName=(it,idx)=>(it&&it.title)||("Episode "+(idx+1));
+  /* right UP NEXT panel: real queue rows after the current episode */
+  const rowsEl=document.getElementById("upNextRows");
+  const countEl=document.getElementById("upNextCount");
+  if(countEl)countEl.textContent=items.length?(Math.max(0,items.length-i-1)+" in queue"):"";
+  if(rowsEl){
+    const start=i>=0?i+1:0;
+    const rows=items.slice(start,start+4);
+    const durSec=((parseFloat(($("durationInput")||{}).value)||45)*60);
+    rowsEl.innerHTML=rows.length?rows.map((it,k)=>{
+      const idx=start+k;
+      const pos=(st.positions||{})[it.url]||0;
+      const pct=(st.watched||{})[it.url]?100:(pos?Math.min(100,Math.round(pos/durSec*100)):0);
+      const servers=(it.servers&&it.servers.length>1)?" · "+it.servers.length+" servers":"";
+      return `<button type="button" class="un-row${k===0?" first":""}" data-un-play="${idx}" title="Play ${esc(epName(it,idx))}">
+        <span class="un-thumb2">${posterArtSvg(idx)}<span class="un-ep">EP ${idx+1}</span></span>
+        <span class="un-row-meta"><span class="un-row-title" style="display:block">${esc(epName(it,idx))}</span>
+        <span class="un-row-sub" style="display:block">Episode ${idx+1} of ${items.length} · ${esc(it.host||"")}${servers}</span>
+        <span class="un-row-bar" style="display:block"><span class="un-row-fill" style="display:block;width:${pct}%"></span></span></span>
+        <span class="un-row-act">${k===0?"▶":"+"}</span></button>`;
+    }).join(""):`<div class="un-empty">Nothing queued yet.<br>Paste episode links in the queue panel below and they will line up here.</div>`;
+    rowsEl.querySelectorAll("[data-un-play]").forEach(el=>el.onclick=()=>{
+      const li=document.querySelectorAll("#episodes li")[+el.dataset.unPlay];
+      const main=li&&li.querySelector(".ep-main");
+      if(main)main.click();
+      document.querySelector(".main-col").scrollTo({top:0,behavior:"smooth"});
+    });
+  }
+  /* status bar left: real queue/library state */
+  const statusLeft=document.getElementById("statusLeft");
+  if(statusLeft){
+    const libN=(P().library||[]).length;
+    statusLeft.textContent=items.length
+      ?("Queue ready · episode "+(i+1)+" of "+items.length)
+      :(libN?("Local Vault · "+libN+" series saved"):"Local library ready");
+  }
+  const title=document.getElementById("upNextTitle"),sub=document.getElementById("upNextSub"),btn=document.getElementById("upNextBtn");
+  if(!title)return;
+  if(items.length&&i>=0&&i<items.length-1){
+    title.textContent=epName(items[i+1],i+1);
+    sub.textContent="After "+epName(items[i],i)+" · episode "+(i+2)+" of "+items.length;
+    if(btn)btn.disabled=false;
+  }else if(items.length&&i>=items.length-1){
+    title.textContent="Last episode in the queue";
+    sub.textContent=epName(items[i],i)+" · episode "+items.length+" of "+items.length;
+    if(btn)btn.disabled=true;
+  }else{
+    title.textContent="Nothing queued yet";
+    sub.textContent="Paste episode links to build your queue";
+    if(btn)btn.disabled=true;
+  }
+}
+setInterval(syncQueueChrome,900);
+const unBtn=document.getElementById("upNextBtn");
+if(unBtn)unBtn.onclick=()=>$("nextBtn").click();
+const unSkip=document.getElementById("upNextSkip");
+if(unSkip)unSkip.onclick=()=>{const s=seriesById(currentSeriesId);
+  if(!seekBy((s&&s.skipIntro)||S().skipIntro||85)){switchTab("tools");scrollToEl($("featMount"))}};
+const unTools=document.getElementById("upNextTools");
+if(unTools)unTools.onclick=()=>{switchTab("tools");scrollToEl($("featMount"))};
+const unList=document.getElementById("upNextList");
+if(unList)unList.onclick=()=>{switchTab("lists");scrollToEl($("featMount"))};
+
+/* ---------- create / edit profile ---------- */
+const AVATARS=["🪲","👁️","☀️","🐈‍⬛","🦅","🌙","⭐","🔥"];
+const COLORS=["#d4af37","#2dd4bf","#f87171","#a78bfa","#60a5fa","#4ade80","#fb923c","#f472b6"];
+function showProfileModal(mode){
+  document.querySelectorAll(".profile-modal").forEach(m=>m.remove());
+  const editing=mode==="edit"||mode==="rename";
+  let avatar=(editing&&P().avatar)||"🪲", color=(editing&&P().color)||"#d4af37";
+  const modal=document.createElement("div");modal.className="profile-modal";
+  modal.innerHTML=`<div class="profile-card" role="dialog" aria-modal="true" aria-label="Create your profile">
+    <div class="pc-glyphs" aria-hidden="true">𓂀 𓋹 𓆣 𓋹 𓂀</div>
+    <h2>${mode==="rename"?"Welcome back":editing?"Edit your profile":mode==="add"?"Add a profile":"Create your profile"}</h2>
+    <p>${mode==="rename"?"Your library and progress are saved on this device and stay exactly as they are. Pick the name and avatar you want shown in Scarab Player.":
+      "Your name, avatar, library and progress live on this device. No account, no sign-up — online sync is optional and uses your own token."}</p>
+    <input type="text" id="pcName" maxlength="40" placeholder="Your name" autocomplete="off"
+      value="${editing&&mode==="edit"?esc(DB.current):""}">
+    <div class="avatar-row">${AVATARS.map(a=>`<button type="button" class="avatar-opt${a===avatar?" on":""}" data-avatar="${a}" aria-label="Avatar ${a}">${a}</button>`).join("")}</div>
+    <div class="color-row">${COLORS.map(c=>`<button type="button" class="color-opt${c===color?" on":""}" data-color="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join("")}</div>
+    <div class="pc-actions">
+      <button type="button" class="fbtn on" id="pcSave" style="padding:12px 26px;font-size:15px">${mode==="rename"?"Save my profile":editing?"Save changes":"Create profile"}</button>
+      ${mode==="create"?'<button type="button" class="fbtn" id="pcSkip">Skip for now</button>':""}
+      ${mode==="rename"?'<button type="button" class="fbtn" id="pcKeep">Keep current name</button>':""}
+      ${editing||mode==="add"?'<button type="button" class="fbtn" id="pcCancel">Cancel</button>':""}
+    </div>
+    <div class="pc-note">Saved on this device only · optional Gist sync in Settings</div>
+  </div>`;
+  document.body.appendChild(modal);
+  const nameInput=modal.querySelector("#pcName");nameInput.focus();
+  modal.querySelectorAll("[data-avatar]").forEach(el=>el.onclick=()=>{avatar=el.dataset.avatar;
+    modal.querySelectorAll("[data-avatar]").forEach(x=>x.classList.toggle("on",x===el))});
+  modal.querySelectorAll("[data-color]").forEach(el=>el.onclick=()=>{color=el.dataset.color;
+    modal.querySelectorAll("[data-color]").forEach(x=>x.classList.toggle("on",x===el))});
+  const finish=name=>{
+    name=(name||"").trim().slice(0,40)||"Viewer";
+    if(mode==="add"){
+      if(DB.profiles[name]){alert("A profile with that name already exists.");return}
+      DB.profiles[name]=newProfile(avatar,color);DB.profiles[name].settings={...S()};
+    }else{
+      const old=DB.current,prof=P();
+      prof.avatar=avatar;prof.color=color;
+      if(name!==old){
+        if(DB.profiles[name]){alert("A profile with that name already exists.");return}
+        DB.profiles[name]=prof;delete DB.profiles[old];
+      }
+    }
+    DB.current=name;DB.profilePromptDone=true;needsProfile=false;renamePrompt=false;
+    save();modal.remove();renderProfiles();renderBody(curTab);syncChrome();
+  };
+  modal.querySelector("#pcSave").onclick=()=>finish(nameInput.value);
+  nameInput.addEventListener("keydown",e=>{if(e.key==="Enter")finish(nameInput.value)});
+  const skip=modal.querySelector("#pcSkip");if(skip)skip.onclick=()=>finish("Viewer");
+  const keep=modal.querySelector("#pcKeep");
+  if(keep)keep.onclick=()=>{DB.profilePromptDone=true;renamePrompt=false;save();modal.remove();syncChrome()};
+  const cancel=modal.querySelector("#pcCancel");if(cancel)cancel.onclick=()=>modal.remove();
+}
+
 /* init */
 document.body.classList.toggle("light",S().theme==="light");
-renderProfiles();renderBody("home");
+S().lang="en";
+renderProfiles();renderBody("home");syncChrome();
+if(needsProfile)showProfileModal("create");
+else if(renamePrompt)showProfileModal("rename");
 })();

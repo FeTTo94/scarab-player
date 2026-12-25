@@ -4,6 +4,8 @@
 
 ### Episode queue player — paste episode links and watch them back-to-back, with multi-server support
 
+Black basalt and gold pharaonic interface matching the Gold Edition mockup: full-width header with the scarab wordmark and top navigation, a sidebar below it (Home / Browse / Episodes / Collections / Bookmarks / Downloads / History, Libraries, storage), a large hero player with an Up Next queue panel beside it, an Episode Library with five poster cards and filter pills (All / Season 1 / Documentaries / Most Watched / Newest), and a status bar.
+
 Scarab Player is a small Windows program for watching a series without opening every episode yourself. Paste the link of each episode on its own line, in order, and it plays them one after another online from their original source. It remembers where you stopped, so you can close it and continue from the same episode.
 
 ## ✨ Features
@@ -12,6 +14,8 @@ Scarab Player is a small Windows program for watching a series without opening e
 - **Multi-server episodes** — if an episode is hosted on several servers, put all its links on one line separated by ` | `. Server buttons appear under the player so you can switch if one server is slow or down, and your choice is remembered per episode.
 - **Resume** — your playlist and current episode are saved on your PC.
 - **Episode list** — click any episode to jump to it; previous/next buttons and keyboard shortcuts included.
+- **Your own profile** — first run asks for your name and avatar; profiles, library and progress are saved on your device only. Online sync is optional and uses your own GitHub Gist token (nothing is sent by default, no account or credentials are built in).
+- **No blank white screens** — if a site blocks embedding, Scarab Player shows a dark message with Open in browser / Try another server / Next episode instead of a white frame. Press Enter to play a single pasted link (Shift+Enter for a new line, Ctrl+Enter to play the whole queue).
 - **Update check** — the program checks `version.json` in this repository and tells you when a newer version is available, with a download link. You can also check manually from the header button.
 
 ## 📥 Install
@@ -46,15 +50,16 @@ The current version is in [`version.json`](version.json). When a new version is 
 
 ## 🛠 Source
 
-- `episode-player.html` — the whole app (single file, logo embedded)
-- `ScarabPlayer.nsi` — NSIS installer script
-- `logo.png` / `halqat.ico` — program logo and icon
+- `app/index.html` — player UI (logo embedded), `app/features.js` — library/profiles/tools layer
+- `app/main.js` / `app/preload.js` — Electron shell and bridge
+- `app/installer.nsi` — NSIS installer script, `app/package.json` — Electron build config
+- `logo.png` — program logo
 - `version.json` — latest version, used by the in-app update check
 
 
 ## 📱 Mobile remote API (local network)
 
-Tap **📱 ريموت الموبايل** in the Tools tab. The app serves a remote page on your LAN and shows its URL + QR code. A future mobile remote app can use the same stable HTTP API:
+Tap **📱 Phone remote** in the Tools tab. The app serves a remote page on your LAN and shows its URL + QR code. A future mobile remote app can use the same stable HTTP API:
 
 | Endpoint | Action |
 |---|---|
@@ -70,6 +75,6 @@ Tap **📱 ريموت الموبايل** in the Tools tab. The app serves a remo
 
 All command endpoints return `{"ok":true,"cmd":"..."}`. The port is chosen at runtime and shown in the app with the QR code; phone and PC must be on the same Wi-Fi.
 
-## 🧰 More features (v1.4.0)
+## 🧰 More features (v1.5.0)
 
-Series library with posters, profiles, continue watching, ratings/notes, custom lists, watch statistics, marathon mode, skip intro/credits, cinema + audio-only modes, sleep timer, playback speed, local video files, external .srt subtitles, screenshot + quote/clip saving, difficult-scene markers, dialogue search, recommendations, kids mode, dark/light + Arabic/English toggle, always-on-top mini window, second-screen window, global hotkey (Ctrl+Shift+Space), window position memory, backup export/import, optional Gist sync, TMDB/TVMaze metadata, watch-together sync codes, recaps, weekly reminders, data-saver server preference, and in-app update download from GitHub releases.
+Series library with posters, profiles, continue watching, ratings/notes, custom lists, watch statistics, marathon mode, skip intro/credits, cinema + audio-only modes, sleep timer, playback speed, local video files, external .srt subtitles, screenshot + quote/clip saving, difficult-scene markers, dialogue search, recommendations, kids mode, dark/light theme, English interface, always-on-top mini window, second-screen window, global hotkey (Ctrl+Shift+Space), window position memory, backup export/import, optional Gist sync, TMDB/TVMaze metadata, watch-together sync codes, recaps, weekly reminders, data-saver server preference, and in-app update download from GitHub releases.

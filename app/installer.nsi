@@ -12,6 +12,9 @@ BrandingText "Scarab Player"
 !define MUI_ICON "build\icon.ico"
 !define MUI_UNICON "build\icon.ico"
 !define MUI_ABORTWARNING
+; Black Basalt / Gold theme for welcome + finish pages
+!define MUI_BGCOLOR "0D0B08"
+!define MUI_TEXTCOLOR "F5EAD2"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -25,10 +28,10 @@ BrandingText "Scarab Player"
 
 !insertmacro MUI_LANGUAGE "English"
 
-VIProductVersion "1.4.0.0"
+VIProductVersion "1.5.0.0"
 VIAddVersionKey "ProductName" "Scarab Player"
 VIAddVersionKey "FileDescription" "Scarab Player Setup"
-VIAddVersionKey "FileVersion" "1.4.0.0"
+VIAddVersionKey "FileVersion" "1.5.0.0"
 VIAddVersionKey "CompanyName" "FeTTo94"
 
 Section "Install"
@@ -40,7 +43,7 @@ Section "Install"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\ScarabPlayer" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayName" "Scarab Player"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.4.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.5.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "Publisher" "FeTTo94"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "UninstallString" '"$INSTDIR\Uninstall.exe"'

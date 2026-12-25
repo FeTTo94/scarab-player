@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('halqat', {
   remoteStart: () => ipcRenderer.invoke('remote-start'),
   getPath: (file) => { try { return webUtils.getPathForFile(file); } catch (e) { return file.path || ''; } },
   onRemote: (cb) => ipcRenderer.on('remote-cmd', (_e, cmd) => cb(cmd)),
+  onEmbedError: (cb) => ipcRenderer.on('embed-error', (_e, info) => cb(info)),
   reportStatus: (st) => ipcRenderer.send('report-status', st),
   onGlobalPlayPause: (cb) => ipcRenderer.on('global-play-pause', () => cb())
 });
