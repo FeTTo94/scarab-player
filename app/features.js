@@ -1,4 +1,4 @@
-/* Scarab Player features layer v1.6.0 — library, profiles, stats, remote, etc. */
+/* Scarab Player features layer v1.6.1 — library, profiles, stats, remote, etc. */
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
@@ -466,10 +466,16 @@ function bindTools(){
   $("miniBtn").onclick=()=>{if(window.halqat)halqat.mini()};
   $("secondBtn").onclick=async()=>{if(window.halqat){const r=await halqat.secondScreen();
     msg(r.displays>1?"🖥 Opened a display window on your second screen":"🖥 You have one screen, so we opened a display window on it")}};
-  $("remoteBtn").onclick=async()=>{if(!window.halqat){msg("The phone remote works in the desktop app.");return}
+  $("remoteBtn").onclick=async()=>{if(!window.halqat){msg("Scarab Remote works in the desktop app.");return}
     const r=await halqat.remoteStart();
-    msg(`📱 Open this on your phone (same Wi-Fi): <b dir="ltr">${esc(r.url)}</b><br>
-      <img alt="QR" src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(r.url)}">`)};
+    const trusted=halqat.remoteTrusted?await halqat.remoteTrusted():[];
+    msg(`<b>Scarab Remote pairing</b><br>Scan with the Scarab Remote app (same Wi-Fi):<br>
+      <img alt="Pairing QR" src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(r.qrPayload||r.url)}"><br>
+      Or enter PIN: <b dir="ltr" style="font-size:22px;letter-spacing:3px">${esc(r.pin||"")}</b><br>
+      <small class="dim" dir="ltr">${esc(r.ip||"")}:${esc(String(r.port||""))}</small>
+      <div id="trustedList">${trusted.length?trusted.map(d=>`<div class="feat-row"><span>📱 ${esc(d.name)}</span><button class="fbtn" data-revoke="${esc(d.id)}">Revoke</button></div>`).join(""):'<small class="dim">No trusted devices yet. First connection asks for approval here.</small>'}</div>`);
+    document.querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{await halqat.remoteRevoke(b.dataset.revoke);$("remoteBtn").click();});
+  };
   $("togetherBtn").onclick=()=>{
     const st=playerState();const code=btoa(unescape(encodeURIComponent(JSON.stringify(
       {title:curTitle(),index:st.index,time:video()?Math.floor(video().currentTime):0,at:Date.now()}))));

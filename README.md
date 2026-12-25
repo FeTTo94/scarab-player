@@ -78,3 +78,22 @@ All command endpoints return `{"ok":true,"cmd":"..."}`. The port is chosen at ru
 ## 🧰 More features (v1.5.0)
 
 Series library with posters, profiles, continue watching, ratings/notes, custom lists, watch statistics, marathon mode, skip intro/credits, cinema + audio-only modes, sleep timer, playback speed, local video files, external .srt subtitles, screenshot + quote/clip saving, difficult-scene markers, dialogue search, recommendations, kids mode, dark/light theme, English interface, always-on-top mini window, second-screen window, global hotkey (Ctrl+Shift+Space), window position memory, backup export/import, optional Gist sync, TMDB/TVMaze metadata, watch-together sync codes, recaps, weekly reminders, data-saver server preference, and in-app update download from GitHub releases.
+
+## Scarab Remote protocol (v1)
+
+The PC app exposes a local-network HTTP API for the **Scarab Remote** mobile app.
+
+**Pairing:** In Scarab Player open Tools → Phone remote. A QR code encodes JSON:
+`{"app":"scarab-remote","v":1,"ip":"192.168.1.10","port":54321,"token":"<pairing-token>","pin":"123456"}`
+PIN entry is the fallback (user types IP, port and PIN in the mobile app).
+
+`POST /api/pair` with JSON `{"token":"<pairing-token>","deviceName":"My Phone"}` (or `{"pin":"123456","deviceName":"..."}`).
+The PC shows an approval dialog; on Allow it returns `{"ok":true,"deviceToken":"...","deviceId":"..."}`.
+Store `deviceToken` on the phone and send it as header `x-scarab-token` on every request.
+Trusted devices can be revoked in the PC Remote panel.
+
+**Status:** `GET /api/status` → `{"ok":true,"title":"...","playing":true,"time":123,"duration":2700,"index":2}`
+
+**Controls:** `GET /api/<cmd>` where cmd is one of:
+`playpause`, `next`, `prev`, `skip`, `seek+10`, `seek-10`, `volup`, `voldown`, `server`, `fullscreen`.
+Returns `{"ok":true,"cmd":"next"}`. Unpaired requests return HTTP 401.

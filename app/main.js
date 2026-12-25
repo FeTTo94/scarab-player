@@ -4,6 +4,53 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 let autoUpdater=null; try{ ({autoUpdater}=require('electron-updater')); }catch(e){}
+let ElectronBlocker=null; try{ ({ElectronBlocker}=require('@ghostery/adblocker-electron')); }catch(e){}
+
+// --- Built-in uBlock-style ad blocker (Ghostery engine, MPL-2.0) ---
+const ADBLOCK_LISTS={
+  light:['https://easylist.to/easylist/easylist.txt'],
+  strong:['https://easylist.to/easylist/easylist.txt',
+          'https://easylist.to/easylist/easyprivacy.txt',
+          'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt',
+          'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt',
+          'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt',
+          'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt']
+};
+let adblock={mode:'strong',disabledSites:[],count:0,blocker:null,ctx:null,ready:false};
+const adblockFile=()=>path.join(app.getPath('userData'),'adblock.json');
+function adblockSave(){ try{fs.writeFileSync(adblockFile(),JSON.stringify({mode:adblock.mode,disabledSites:adblock.disabledSites}));}catch(e){} }
+function adblockLoad(){ try{const d=JSON.parse(fs.readFileSync(adblockFile(),'utf8')); if(d.mode)adblock.mode=d.mode; if(Array.isArray(d.disabledSites))adblock.disabledSites=d.disabledSites;}catch(e){} }
+async function adblockInit(){
+  if(!ElectronBlocker) return;
+  adblockLoad();
+  const {session}=require('electron');
+  const ses=session.fromPartition('persist:scarab');
+  if(adblock.ctx){ try{adblock.ctx.disable();}catch(e){} adblock.ctx=null; }
+  if(adblock.mode==='off'){ adblock.ready=false; return; }
+  try{
+    const cacheFile=path.join(app.getPath('userData'),'adblock-engine-'+adblock.mode+'.bin');
+    const lists=[...(ADBLOCK_LISTS[adblock.mode]||ADBLOCK_LISTS.strong)];
+    adblock.blocker=await ElectronBlocker.fromLists(fetch,lists,{
+      enableCompression:true,
+    },{path:cacheFile,read:async fp=>fs.promises.readFile(fp),write:async (fp,data)=>fs.promises.writeFile(fp,data)});
+    if(adblock.disabledSites.length){ try{ adblock.blocker.updateFromDiff({added:adblock.disabledSites.map(h=>'@@||'+h+'^$document')}); }catch(e){} }
+    adblock.blocker.on('request-blocked',()=>{ adblock.count++; if(win&&!win.isDestroyed()) win.webContents.send('adblock-count',adblock.count); });
+    adblock.ctx=adblock.blocker.enableBlockingInSession(ses);
+    adblock.ready=true;
+  }catch(e){ adblock.ready=false; }
+}
+ipcMain.handle('adblock-state',()=>({mode:adblock.mode,count:adblock.count,ready:adblock.ready,disabledSites:adblock.disabledSites}));
+ipcMain.handle('adblock-set-mode',async(_e,m)=>{ adblock.mode=['off','light','strong'].includes(m)?m:'strong'; adblockSave(); await adblockInit(); return {mode:adblock.mode,ready:adblock.ready}; });
+ipcMain.handle('adblock-toggle-site',async(_e,host)=>{
+  host=String(host||'').toLowerCase(); if(!host) return {disabledSites:adblock.disabledSites};
+  const i=adblock.disabledSites.indexOf(host);
+  if(i>=0) adblock.disabledSites.splice(i,1); else adblock.disabledSites.push(host);
+  adblockSave();
+  // Per-site exception via engine config reload: disabled sites get an allowlist filter
+  await adblockInit();
+  return {disabledSites:adblock.disabledSites,disabled:adblock.disabledSites.includes(host)};
+});
+
 
 let win = null, secondWin = null, remoteServer = null, lastStatus = {};
 // Present as a normal desktop Chrome: several embed hosts serve a blank
@@ -157,28 +204,50 @@ ipcMain.handle('check-update',async()=>{
 ipcMain.handle('install-update',()=>{ if(autoUpdater) autoUpdater.quitAndInstall(false,true); return true; });
 
 ipcMain.on('report-status', (_e, st) => { lastStatus = st || {}; });
+// --- Scarab Remote pairing (mobile app protocol v1) ---
+const crypto=require('crypto');
+let pairing={token:'',pin:''};
+const trustedFile=()=>path.join(app.getPath('userData'),'trusted-remotes.json');
+function trustedLoad(){ try{return JSON.parse(fs.readFileSync(trustedFile(),'utf8'));}catch(e){return [];} }
+function trustedSave(list){ try{fs.writeFileSync(trustedFile(),JSON.stringify(list));}catch(e){} }
+ipcMain.handle('remote-trusted',()=>trustedLoad().map(d=>({id:d.id,name:d.name,pairedAt:d.pairedAt})));
+ipcMain.handle('remote-revoke',(_e,id)=>{ trustedSave(trustedLoad().filter(d=>d.id!==id)); return true; });
 ipcMain.handle('remote-start', () => {
   if (remoteServer) return remoteServer.info;
+  pairing={token:crypto.randomBytes(16).toString('hex'),pin:String(Math.floor(100000+Math.random()*900000))};
   const page = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Scarab Remote</title>
 <body style="font-family:sans-serif;background:#070605;color:#f5ead2;text-align:center;padding:24px">
-<h2>🎬 Scarab Player Remote</h2>
-${['playpause:⏯ Play / Pause', 'next:⏭ Next episode', 'prev:⏮ Previous episode', 'skip:⏩ Skip intro', 'fullscreen:⛶ Fullscreen', 'seek-10:⏪ -10 seconds', 'seek+10:⏩ +10 seconds', 'volup:🔊 Volume up', 'voldown:🔉 Volume down', 'server:🖥 Next server']
-  .map(s => { const [c, t] = s.split(':'); return `<button style="display:block;width:90%;margin:12px auto;padding:18px;font-size:20px;border-radius:14px;border:0;background:#d4af37;color:#171106;font-weight:700" onclick="fetch('/cmd?c=${c}')">${t}</button>`; }).join('')}
-</body>`;
-  const server = http.createServer((req, res) => {
+<h2>Scarab Remote</h2><p>Install the Scarab Remote app and scan the QR code shown in Scarab Player, or enter the PIN.</p></body>`;
+  const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
-    if (u.pathname === '/cmd' || u.pathname.startsWith('/api/')) {
-      const cmd = u.searchParams.get('c') || u.pathname.slice(5);
-      if (cmd === 'status') { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify(lastStatus)); return; }
-      if (win) win.webContents.send('remote-cmd', cmd);
-      res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify({ok:true,cmd})); return;
+    const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};
+    const body=await new Promise(r=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{r(JSON.parse(d||'{}'))}catch(e){r({})}});});
+    if(u.pathname==='/api/pair'&&req.method==='POST'){
+      if(body.token!==pairing.token&&body.pin!==pairing.pin) return json(403,{ok:false,error:'invalid pairing code'});
+      const name=String(body.deviceName||'Phone').slice(0,60);
+      const r=await dialog.showMessageBox(win,{type:'question',title:'Scarab Remote pairing',
+        message:'Allow "'+name+'" to control Scarab Player?',buttons:['Allow','Deny'],defaultId:0,cancelId:1});
+      if(r.response!==0) return json(403,{ok:false,error:'denied on PC'});
+      const dev={id:crypto.randomBytes(8).toString('hex'),name,token:crypto.randomBytes(24).toString('hex'),pairedAt:new Date().toISOString()};
+      const list=trustedLoad(); list.push(dev); trustedSave(list);
+      pairing={token:crypto.randomBytes(16).toString('hex'),pin:String(Math.floor(100000+Math.random()*900000))};
+      return json(200,{ok:true,deviceToken:dev.token,deviceId:dev.id});
     }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page);
+    if(u.pathname.startsWith('/api/')){
+      const tok=req.headers['x-scarab-token']||u.searchParams.get('token');
+      if(!trustedLoad().some(d=>d.token===tok)) return json(401,{ok:false,error:'not paired'});
+      const cmd=u.pathname.slice(5);
+      if(cmd==='status') return json(200,{ok:true,...lastStatus});
+      if(win) win.webContents.send('remote-cmd',cmd);
+      return json(200,{ok:true,cmd});
+    }
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(page);
   });
   return new Promise(resolve => server.listen(0, '0.0.0.0', () => {
     const port = server.address().port;
     const ip = Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal)?.address || '127.0.0.1';
-    remoteServer = { server, info: { url: `http://${ip}:${port}/`, port } };
+    const payload=JSON.stringify({app:'scarab-remote',v:1,ip,port,token:pairing.token,pin:pairing.pin});
+    remoteServer = { server, info: { url: `http://${ip}:${port}/`, ip, port, pin:pairing.pin, qrPayload:payload } };
     resolve(remoteServer.info);
   }));
 });
@@ -199,6 +268,7 @@ app.whenReady().then(() => {
     cb(['media', 'fullscreen', 'autoplay', 'picture-in-picture'].includes(permission));
   });
   createWindow();
+  adblockInit();
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {
       if (win) win.webContents.send('global-play-pause');

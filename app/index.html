@@ -102,12 +102,12 @@
   .screen{position:relative;width:100%;aspect-ratio:2.6/1;max-height:47vh;background:#000;overflow:hidden}
   .stage:fullscreen .screen{flex:1;aspect-ratio:auto;max-height:none}
   .screen iframe,.screen video,.screen webview{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}
-  .wv-wrap{position:absolute;inset:0;display:flex;flex-direction:column;background:#000}
+  .wv-wrap{position:absolute;inset:0;width:100%;height:100%;display:flex;flex-direction:column;background:#000;min-width:0;min-height:0}
   .wv-nav{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#14100a;border-bottom:1px solid var(--line)}
   .wv-nav button{background:var(--panel2);color:var(--gold-2);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer;font-weight:700;font-size:13px}
   .wv-nav button:hover{border-color:var(--amber);color:#fff}
   .wv-url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12.5px}
-  .wv-wrap webview{position:relative;flex:1;inset:auto}
+  .wv-wrap webview{position:relative;flex:1 1 auto;width:100%;height:100%;min-width:0;min-height:0;inset:auto;align-self:stretch}
   .screen video{object-fit:contain}
   .screen .yt-host{position:absolute;inset:0}
   .screen .yt-host iframe{position:absolute;inset:0;width:100%;height:100%}
@@ -117,6 +117,7 @@
   .hero-badge{border:1px solid var(--amber);color:var(--gold-2);border-radius:8px;padding:3px 9px;font-size:12px;font-weight:800;background:rgba(0,0,0,.45)}
   .hero-glyphs{display:flex;justify-content:space-between;color:rgba(232,201,106,.5);font-size:20px;text-shadow:0 2px 10px #000}
   .stage.playing .hero-overlay{display:none}
+  .stage.playing .screen{aspect-ratio:16/9;max-height:72vh}
 
   .placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px;text-align:center;padding:26px;
     background:
@@ -336,6 +337,8 @@
   .stage{border-radius:16px;border-color:rgba(212,175,55,.75)}
   .screen{aspect-ratio:auto;height:332px;max-height:none}
   .stage:fullscreen .screen{height:auto}
+  .stage.playing .screen{height:min(62vh,calc((100vw - 640px)*0.5625 + 180px));min-height:420px}
+  .stage:fullscreen.playing .screen{height:auto;min-height:0}
   .hero-overlay{padding:14px 16px}
   .hero-badge{letter-spacing:.14em;font-size:12.5px;padding:5px 12px;border-radius:7px;background:rgba(0,0,0,.55);color:#f3dc9a}
   .placeholder{align-items:flex-start;justify-content:flex-end;text-align:left;padding:0;gap:0;background:#0a0703}
@@ -467,7 +470,7 @@
   </nav>
   <div class="header-right">
     <label class="top-search"><span aria-hidden="true">&#8981;</span><input id="topSearch" type="search" placeholder="Search titles, kings, temples" aria-label="Search your library"></label>
-    <button id="updateBtn" type="button" title="Check for updates" aria-label="Check for updates"><span aria-hidden="true">&#8635;</span> Updates</button>
+    <button id="adblockBtn" type="button" title="Ad blocker: click to switch Strong / Light / Off" style="background:var(--panel2);color:var(--gold-2);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;font-weight:700">&#128737; Ads blocked: 0</button><button id="updateBtn" type="button" title="Check for updates" aria-label="Check for updates"><span aria-hidden="true">&#8635;</span> Updates</button>
     <div class="profile-chip" id="profileChip">
       <div class="profile-avatar" id="profileAvatar" aria-hidden="true">&#129482;</div>
       <div class="profile-meta"><div class="p-name" id="profileName">Viewer</div><div class="p-sub">Your profile</div></div>
@@ -644,7 +647,7 @@
 <footer class="status-bar">
   <div class="status-left"><span class="status-scarab" aria-hidden="true">&#x1318B;</span><span id="statusLeft">Local library ready</span><span class="status-dot" aria-hidden="true"></span><b id="crumbTitle" class="status-crumb">Now Playing</b></div>
   <div class="status-center"><span class="status-glyphs" aria-hidden="true">&#x13080; &#x132F9; &#x1318B; &#x13000; &#x13083;</span><span>Experience Ancient Egypt in Brilliant Detail</span></div>
-  <div class="status-right">v1.6.0 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
+  <div class="status-right">v1.6.1 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
 </footer>
 
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -1315,6 +1318,7 @@
       nav.innerHTML = '<button type="button" data-wv="back" title="Back">&#8592; Back</button>' +
         '<button type="button" data-wv="reload" title="Reload">&#8635; Reload</button>' +
         '<span class="wv-url"></span>' +
+        '<button type="button" data-wv="ads" title="Toggle ad blocker for this site">&#128737; Ads: On</button>' +
         '<button type="button" data-wv="external" title="Open in your browser">Open in browser</button>';
       var wv = document.createElement("webview");
       wv.setAttribute("allowpopups", "");
@@ -1328,6 +1332,10 @@
       urlEl.textContent = item.url;
       nav.querySelector('[data-wv="back"]').addEventListener("click", function(){ try{ if (wv.canGoBack()) wv.goBack(); }catch(e){} });
       nav.querySelector('[data-wv="reload"]').addEventListener("click", function(){ try{ wv.reload(); }catch(e){} });
+      var adsBtn=nav.querySelector('[data-wv="ads"]');
+      var refreshAds=function(){ if(window.halqat&&halqat.adblockState) halqat.adblockState().then(function(st){ var off=(st.disabledSites||[]).indexOf(item.host)>=0; adsBtn.innerHTML='&#128737; Ads: '+(st.mode==='off'?'Off':off?'Off for site':'On'); }); };
+      refreshAds();
+      adsBtn.addEventListener("click", function(){ if(window.halqat&&halqat.adblockToggleSite) halqat.adblockToggleSite(item.host).then(function(){ refreshAds(); try{wv.reload();}catch(e){} }); });
       nav.querySelector('[data-wv="external"]').addEventListener("click", function(){ var u = item.url; try{ u = wv.getURL() || u; }catch(e){} window.open(u, "_blank", "noopener"); });
       wv.addEventListener("did-navigate", showUrl);
       wv.addEventListener("did-navigate-in-page", showUrl);
@@ -1474,7 +1482,7 @@
 })();
 </script>
 <script>
-const APP_VERSION="1.6.0";
+const APP_VERSION="1.6.1";
 const VERSION_URL="https://raw.githubusercontent.com/FeTTo94/scarab-player/main/version.json";
 function cmpVer(a,b){const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0}
 let updTimer=null,updState="idle";
@@ -1522,5 +1530,12 @@ document.getElementById("updateBtn").addEventListener("click",()=>checkUpdates(t
 window.addEventListener("load",()=>setTimeout(()=>checkUpdates(false),1500));
 </script>
 <script src="features.js"></script>
-</body>
+<script>
+(function(){var b=document.getElementById('adblockBtn');if(!b||!window.halqat)return;
+function label(st){b.innerHTML='&#128737; Ads blocked: '+(st.count||0)+' ('+st.mode+')';}
+if(halqat.adblockState)halqat.adblockState().then(label);
+if(halqat.onAdblockCount)halqat.onAdblockCount(function(n){if(halqat.adblockState)halqat.adblockState().then(label);});
+b.addEventListener('click',function(){if(!halqat.adblockState)return;halqat.adblockState().then(function(st){var next=st.mode==='strong'?'light':st.mode==='light'?'off':'strong';b.textContent='Ad blocker: switching to '+next+'...';return halqat.adblockSetMode(next);}).then(function(){return halqat.adblockState();}).then(label);});
+})();
+</script></body>
 </html>
