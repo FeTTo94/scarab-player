@@ -52,7 +52,7 @@
     "dist": "electron-builder --win nsis",
     "start": "electron ."
   },
-  "version": "1.6.2",
+  "version": "1.6.3",
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-updater": "^6.8.11"

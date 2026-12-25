@@ -223,12 +223,10 @@ if(autoUpdater){
   autoUpdater.on('update-available',i=>sendUpdate({state:'available',version:i.version}));
   autoUpdater.on('update-not-available',i=>sendUpdate({state:'none',version:i.version}));
   autoUpdater.on('download-progress',pr=>sendUpdate({state:'downloading',percent:Math.round(pr.percent)}));
-  autoUpdater.on('update-downloaded',async i=>{
+  autoUpdater.on('update-downloaded',i=>{
+    // Seamless: renderer shows small toast with countdown/cancel, then calls
+    // install-update -> silent NSIS (/S), no setup wizard, auto-relaunch.
     sendUpdate({state:'downloaded',version:i.version});
-    const r=await dialog.showMessageBox(win,{type:'info',title:'Scarab Player update ready',
-      message:'Version '+i.version+' has downloaded. Restart now to install it?',
-      buttons:['Restart now','Later'],defaultId:0,cancelId:1});
-    if(r.response===0) autoUpdater.quitAndInstall(false,true);
   });
   autoUpdater.on('error',e=>sendUpdate({state:'error',message:String(e&&e.message||e)}));
 }
@@ -237,7 +235,7 @@ ipcMain.handle('check-update',async()=>{
   try{ const r=await autoUpdater.checkForUpdates(); return {state:'checking',version:r&&r.updateInfo&&r.updateInfo.version}; }
   catch(e){ return {state:'error',message:String(e&&e.message||e)}; }
 });
-ipcMain.handle('install-update',()=>{ if(autoUpdater) autoUpdater.quitAndInstall(false,true); return true; });
+ipcMain.handle('install-update',()=>{ if(autoUpdater) autoUpdater.quitAndInstall(true,true); return true; });
 
 ipcMain.on('report-status', (_e, st) => { lastStatus = st || {}; });
 // --- Scarab Remote pairing (mobile app protocol v1) ---

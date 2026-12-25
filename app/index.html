@@ -448,6 +448,22 @@
     .library-head{flex-wrap:wrap}.pill-row{flex-wrap:wrap}
   }
 
+
+  /* ---------- v1.6.3 cinema layout: player full window width while playing ---------- */
+  body:has(.stage.playing) .app-shell{grid-template-columns:minmax(0,1fr)}
+  body:has(.stage.playing) .rail{display:none}
+  body:has(.stage.playing) .main-col{max-width:none;width:100%;padding:10px 14px 12px}
+  body:has(.stage.playing) .hero-grid{grid-template-columns:minmax(0,1fr)}
+  body:has(.stage.playing) .upnext-panel{display:none}
+  .stage.playing .screen{width:100%;height:calc(100vh - 96px - 205px);min-height:380px;max-height:none}
+  .stage.playing .wv-wrap,.stage.playing .wv-wrap webview{width:100%;height:100%}
+  .stage:fullscreen{background:#000}
+  .stage:fullscreen .screen{height:100%;flex:1;min-height:0}
+  .stage.controls-hidden{cursor:none}
+  .stage.controls-hidden .transport,.stage.controls-hidden .wv-nav{opacity:0;pointer-events:none;transition:opacity .35s}
+  .transport,.wv-nav{transition:opacity .2s}
+  .status-bar{flex:none}
+  .main-col{overflow-y:auto;min-height:0}
 </style>
 </head>
 <body>
@@ -647,7 +663,7 @@
 <footer class="status-bar">
   <div class="status-left"><span class="status-scarab" aria-hidden="true">&#x1318B;</span><span id="statusLeft">Local library ready</span><span class="status-dot" aria-hidden="true"></span><b id="crumbTitle" class="status-crumb">Now Playing</b></div>
   <div class="status-center"><span class="status-glyphs" aria-hidden="true">&#x13080; &#x132F9; &#x1318B; &#x13000; &#x13083;</span><span>Experience Ancient Egypt in Brilliant Detail</span></div>
-  <div class="status-right">v1.6.2 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
+  <div class="status-right">v1.6.3 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
 </footer>
 
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -1482,7 +1498,7 @@
 })();
 </script>
 <script>
-const APP_VERSION="1.6.2";
+const APP_VERSION="1.6.3";
 const VERSION_URL="https://raw.githubusercontent.com/FeTTo94/scarab-player/main/version.json";
 function cmpVer(a,b){const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0}
 let updTimer=null,updState="idle";
@@ -1519,10 +1535,13 @@ if(window.halqat&&halqat.onUpdateStatus)halqat.onUpdateStatus(st=>{
     if(el){el.textContent=st.percent+"%";clearTimeout(updTimer);
       updTimer=setTimeout(()=>showUpdate("⚠️ Download stalled. Press Updates to retry."),60000);}
     else showUpdate("⬇️ Downloading update… <span id=\"updPct\">"+st.percent+"%</span>",true,60000);}
-  else if(st.state==="downloaded"){updState="downloaded";
-    showUpdate("✅ Update <b>"+st.version+"</b> downloaded. <button id=\"updRestart\" style=\"background:#d4af37;border:0;border-radius:8px;padding:6px 14px;font-weight:800;cursor:pointer\">Restart now to install</button>",true,0);
-    clearTimeout(updTimer);
-    document.getElementById("updRestart").onclick=()=>halqat.installUpdate();}
+  else if(st.state==="downloaded"){updState="downloaded";clearTimeout(updTimer);
+    let secs=8;
+    const render=()=>showUpdate("✅ Update <b>"+st.version+"</b> ready — restarting in <b>"+secs+"</b>s to install silently… <button id=\"updCancel\" style=\"background:transparent;border:1px solid #d4af37;color:#d4af37;border-radius:8px;padding:6px 14px;font-weight:800;cursor:pointer\">Cancel</button>",true,0);
+    render();
+    const iv=setInterval(()=>{secs--;if(secs<=0){clearInterval(iv);showUpdate("Installing update… Scarab Player will reopen by itself.",true,0);halqat.installUpdate();}else render();
+      const c=document.getElementById("updCancel");if(c)c.onclick=()=>{clearInterval(iv);showUpdate("Update postponed — it will install silently when you close Scarab Player.");};},1000);
+    const c0=document.getElementById("updCancel");if(c0)c0.onclick=()=>{clearInterval(iv);showUpdate("Update postponed — it will install silently when you close Scarab Player.");};}
   else if(st.state==="none"){updState="idle";showUpdate("✅ You are on the latest version ("+APP_VERSION+")");}
   else if(st.state==="error"){updState="idle";showUpdate("⚠️ Update failed. Press Updates to try again.");}
 });
@@ -1537,5 +1556,23 @@ if(halqat.adblockState)halqat.adblockState().then(label);
 if(halqat.onAdblockCount)halqat.onAdblockCount(function(n){if(halqat.adblockState)halqat.adblockState().then(label);});
 b.addEventListener('click',function(){if(!halqat.adblockState)return;halqat.adblockState().then(function(st){var next=st.mode==='strong'?'light':st.mode==='light'?'off':'strong';b.textContent='Ad blocker: switching to '+next+'...';return halqat.adblockSetMode(next);}).then(function(){return halqat.adblockState();}).then(label);});
 })();
-</script></body>
+</script>
+<script>
+(function(){
+  var stage=document.getElementById('stage'); if(!stage)return;
+  document.addEventListener('keydown',function(e){
+    if(e.altKey&&e.key==='Enter'){e.preventDefault();
+      if(document.fullscreenElement)document.exitFullscreen();
+      else if(stage.requestFullscreen)stage.requestFullscreen();}
+  });
+  var timer=null;
+  function show(){stage.classList.remove('controls-hidden');clearTimeout(timer);
+    timer=setTimeout(function(){if(stage.classList.contains('playing'))stage.classList.add('controls-hidden');},2500);}
+  stage.addEventListener('mousemove',show);
+  stage.addEventListener('mouseleave',function(){if(stage.classList.contains('playing'))stage.classList.add('controls-hidden');});
+  document.addEventListener('fullscreenchange',show);
+  show();
+})();
+</script>
+</body>
 </html>
