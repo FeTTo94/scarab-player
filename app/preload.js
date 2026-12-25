@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('halqat', {
   installUpdate: () => ipcRenderer.invoke('install-update'),
   onUpdateStatus: (cb) => ipcRenderer.on('update-status', (_e, st) => cb(st)),
   saveScreenshot: (dataUrl) => ipcRenderer.invoke('save-screenshot', dataUrl),
+  scanFolder: () => ipcRenderer.invoke('scan-folder'),
+  readTextFile: (p) => ipcRenderer.invoke('read-text-file', p),
   remoteStart: () => ipcRenderer.invoke('remote-start'),
   remoteRegenerate: () => ipcRenderer.invoke('remote-regenerate'),
   remoteTrusted: () => ipcRenderer.invoke('remote-trusted'),

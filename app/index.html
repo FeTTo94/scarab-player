@@ -1316,7 +1316,7 @@
       v.addEventListener("ended", onEpisodeEnded);
       v.addEventListener("error", function(){
         showEmbedError(item, "This video file could not play",
-          "The direct video link failed to load — it may be offline, expired, or in a format this player cannot decode. Open it in your browser, try another server, or move to the next episode.");
+          "This file could not be decoded. MP4/WebM with H.264/AAC play best; MKV/AVI containers only play when their inner codecs are supported (HEVC/x265, DTS or old DivX often are not). Convert to MP4 (H.264 + AAC) or open it in VLC.");
       }, true);
       v.addEventListener("pause", function(){
         if (v.currentTime > 3 && !v.ended){ state.positions[item.url] = Math.floor(v.currentTime); save(); }
@@ -1719,6 +1719,32 @@ if(window.halqat&&halqat.onUpdateStatus)halqat.onUpdateStatus(st=>{
 });
 document.getElementById("updateBtn").addEventListener("click",()=>checkUpdates(true));
 window.addEventListener("load",()=>setTimeout(()=>checkUpdates(false),1500));
+// Drag & drop: film file(s) onto the app/player queue them; .srt/.vtt onto
+// the playing film attach as selectable subtitle tracks instantly.
+["dragenter","dragover"].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();}));
+document.addEventListener("drop",async e=>{
+  e.preventDefault();
+  const files=[...(e.dataTransfer&&e.dataTransfer.files||[])]; if(!files.length)return;
+  const subs=files.filter(f=>/\.(srt|vtt)$/i.test(f.name));
+  const vids=files.filter(f=>/\.(mp4|mkv|webm|avi|mov|m4v)$/i.test(f.name)||/^video\//.test(f.type));
+  if(subs.length){
+    const payload=[];
+    for(const f of subs){const buf=await f.arrayBuffer();let text;
+      const u8=new Uint8Array(buf);
+      if(u8[0]===0xFF&&u8[1]===0xFE)text=new TextDecoder('utf-16le').decode(buf);
+      else{try{text=new TextDecoder('utf-8',{fatal:true}).decode(buf);}
+        catch(e){text=new TextDecoder('windows-1256').decode(buf);}}
+      payload.push({name:f.name,text});}
+    window.dispatchEvent(new CustomEvent("scarab-subs",{detail:payload}));
+  }
+  if(vids.length){
+    const lines=vids.map(f=>{const p=window.halqat?halqat.getPath(f):"";
+      return f.name.replace(/\.[^.]+$/,"").replace(/\|/g,"-")+" | "+(p?"file:///"+p.replace(/\\/g,"/"):URL.createObjectURL(f));});
+    const links=document.getElementById("links");
+    links.value=(links.value.trim()?links.value.trim()+"\n":"")+lines.join("\n");
+    document.getElementById("loadBtn").click();
+  }
+});
 </script>
 <script src="features.js"></script>
 <script>

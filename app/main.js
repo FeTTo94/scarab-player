@@ -342,6 +342,36 @@ const { createRemoteServer, REMOTE_PORT } = require('./remote-server');
 const trustedFile=()=>path.join(app.getPath('userData'),'trusted-remotes.json');
 function trustedLoad(){ try{return JSON.parse(fs.readFileSync(trustedFile(),'utf8'));}catch(e){return [];} }
 function trustedSave(list){ try{fs.writeFileSync(trustedFile(),JSON.stringify(list));}catch(e){} }
+ipcMain.handle('scan-folder',async()=>{
+  const r=await dialog.showOpenDialog(win,{title:'Add a folder of movies / episodes',properties:['openDirectory']});
+  if(r.canceled||!r.filePaths.length)return null;
+  const rootDir=r.filePaths[0]; const videos=[],subs=[];
+  const walk=d=>{ let ents=[]; try{ents=fs.readdirSync(d,{withFileTypes:true});}catch(e){return;}
+    for(const e of ents){ const fp=path.join(d,e.name);
+      if(e.isDirectory())walk(fp);
+      else if(/\.(mp4|mkv|webm|avi|mov|m4v)$/i.test(e.name))videos.push(fp);
+      else if(/\.(srt|vtt)$/i.test(e.name))subs.push(fp); } };
+  walk(rootDir);
+  const nat=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
+  videos.sort(nat); subs.sort(nat);
+  const base=f=>path.basename(f).replace(/\.[^.]+$/,'').toLowerCase();
+  const items=videos.map(v=>{ const b=base(v);
+    const matched=subs.filter(x=>{const sb=base(x);return sb===b||sb.startsWith(b+'.')||sb.startsWith(b+'_')||sb.startsWith(b+'-');});
+    return {title:path.basename(v).replace(/\.[^.]+$/,''),path:v,subs:matched}; });
+  return {folder:rootDir,name:path.basename(rootDir),items};
+});
+ipcMain.handle('read-text-file',(_e,fp)=>{ try{
+  const buf=fs.readFileSync(String(fp));
+  if(buf[0]===0xFF&&buf[1]===0xFE)return buf.toString('utf16le');
+  if(buf[0]===0xFE&&buf[1]===0xFF)return new TextDecoder('utf-16be').decode(buf);
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf);}
+  catch(e){ // legacy Arabic/Windows encodings common in .srt files
+    for(const enc of ['windows-1256','windows-1252','iso-8859-1']){
+      try{const t=new TextDecoder(enc).decode(buf); if(t.includes('-->'))return t;}catch(_){}
+    }
+    return buf.toString('utf8');
+  }
+}catch(e){return '';} });
 ipcMain.handle('remote-trusted',()=>trustedLoad().map(d=>({id:d.id,name:d.name,pairedAt:d.pairedAt})));
 ipcMain.handle('remote-revoke',(_e,id)=>{ trustedSave(trustedLoad().filter(d=>d.id!==id)); return true; });
 

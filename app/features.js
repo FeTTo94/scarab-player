@@ -341,7 +341,7 @@ function renderBody(tab){
  <label><input type="checkbox" id="dataSaverChk" ${S().dataSaver?"checked":""}> Data saver (prefer last server)</label>
  </div>
  <div class="feat-row">
- <button class="fbtn" id="localBtn"> Add video files from this device</button>
+ <button class="fbtn" id="localBtn"> Add video files</button> <button class="fbtn" id="folderBtn"> Add folder (movies + SRT)</button> <span class="dim" style="font-size:12.5px">Tip: drag &amp; drop a film onto the player; drop .srt/.vtt onto the playing film to attach subtitles. MKV/AVI play only if their codecs are supported (H.264/AAC safest).</span>
  <input type="file" id="localFiles" accept="video/*" multiple hidden>
  <button class="fbtn" id="srtBtn"> Subtitles .srt</button>
  <input type="file" id="srtFile" accept=".srt" hidden>
@@ -523,6 +523,18 @@ function bindTools(){
  });
  $("links").value=($("links").value.trim()?$("links").value.trim()+"\n":"")+lines.join("\n");
  msg(" Added "+lines.length+" file(s) to the queue. Press “Play queue”.")};
+ $("folderBtn").onclick=async()=>{ if(!window.halqat||!halqat.scanFolder){msg("Folder scan works in the installed desktop app.");return;}
+  const r=await halqat.scanFolder(); if(!r)return;
+  if(!r.items.length){msg("No video files (mp4/mkv/webm/avi/mov) found in that folder.");return;}
+  const lines=r.items.map(it=>it.title.replace(/\|/g,"-")+" | file:///"+it.path.replace(/\\/g,"/"));
+  let subCount=0;
+  for(const it of r.items){ for(const sp of it.subs){ const txt=await halqat.readTextFile(sp);
+    if(txt){ (DB.subFiles=DB.subFiles||{})[it.title]=(DB.subFiles[it.title]||[]).filter(x=>x.name!==sp.split(/[\\/]/).pop());
+      DB.subFiles[it.title].push({name:sp.split(/[\\/]/).pop(),text:txt}); subCount++; } } }
+  const series={id:"local-"+Date.now(),name:r.name,genre:"Local folder",episodes:lines.join("\n"),updated:Date.now()};
+  P().library.unshift(series); save();
+  msg(" Added folder “"+esc(r.name)+"” as a series: "+r.items.length+" video(s), "+subCount+" subtitle file(s) matched. Find it in your library, or press Play queue.");
+  $("links").value=lines.join("\n"); };
  $("srtBtn").onclick=()=>$("srtFile").click();
  $("srtFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;
  const text=await f.text();subsCues=parseSrt(text);DB.subs[curTitle()]=text;save();
@@ -543,6 +555,45 @@ function bindTools(){
  if(s){(s.notes=s.notes||{})[curTitle()]=$("epNote").value;save();msg(" Note saved")}
  else msg("Play a series from your library first so the note can be saved on it.")};
 }
+// Drag & drop subtitles + selectable tracks
+const subSel=document.createElement("select");subSel.id="subSel";
+subSel.style.cssText="position:absolute;top:14px;right:14px;z-index:8;background:rgba(13,11,8,.9);color:#f5ead2;border:1px solid #d4af37;border-radius:9px;padding:7px 10px;display:none;max-width:46vw";
+stage.appendChild(subSel);
+subOv.setAttribute("dir","auto"); subOv.style.unicodeBidi="plaintext";
+const subSize=document.createElement("select");subSize.title="Subtitle size";
+subSize.style.cssText="position:absolute;top:14px;right:14px;z-index:8;background:rgba(13,11,8,.9);color:#f5ead2;border:1px solid #d4af37;border-radius:9px;padding:7px;display:none";
+subSize.innerHTML=[18,22,26,32,40].map(n=>'<option value="'+n+'"'+(n===24?" selected":"")+'>'+n+'px</option>').join("");
+subSize.innerHTML='<option value="18">Small</option><option value="24" selected>Medium</option><option value="32">Large</option><option value="42">Extra large</option>';
+subSize.onchange=()=>{subOv.style.fontSize=subSize.value+"px";try{localStorage.setItem("scarab-sub-size",subSize.value)}catch(e){}};
+try{const sv=localStorage.getItem("scarab-sub-size");if(sv){subSize.value=sv;subOv.style.fontSize=sv+"px";}}catch(e){}
+stage.appendChild(subSize);
+new MutationObserver(()=>{subSize.style.display=subSel.style.display==="none"?"none":"block";
+ subSel.style.right=subSize.style.display==="none"?"14px":"118px";}).observe(subSel,{attributes:true,attributeFilter:["style"]});
+function refreshSubSel(title){
+ const files=(DB.subFiles||{})[title]||[];
+ if(!files.length){subSel.style.display="none";return;}
+ const langOf=n=>{const m=n.match(/[._-](ar|arabic|en|eng|english|fr|de|es|it|tr|ur|fa|hi|pt|ru|ja|ko|zh)(?:[._-]|$)/i);
+   const map={ar:"Arabic",arabic:"Arabic",en:"English",eng:"English",english:"English",fr:"French",de:"German",es:"Spanish",it:"Italian",tr:"Turkish",ur:"Urdu",fa:"Persian",hi:"Hindi",pt:"Portuguese",ru:"Russian",ja:"Japanese",ko:"Korean",zh:"Chinese"};
+   return m?map[m[1].toLowerCase()]+" · ":"";};
+ subSel.innerHTML='<option value="-1">Subtitles: Off</option>'+files.map((f,i)=>'<option value="'+i+'"'+(i===0?" selected":"")+'>'+esc(langOf(f.name)+f.name)+'</option>').join("");
+ subSel.style.display="block";
+ subsCues=parseSrt(files[0].text);
+}
+subSel.onchange=()=>{const files=(DB.subFiles||{})[curTitle()]||[];const i=+subSel.value;
+ subsCues=i>=0&&files[i]?parseSrt(files[i].text):[]; if(i<0)subOv.textContent="";};
+let lastSubTitle="";
+setInterval(()=>{const t=curTitle(); if(t&&t!==lastSubTitle){lastSubTitle=t;
+ if((DB.subFiles||{})[t])refreshSubSel(t);
+ else if(DB.subs[t]){subsCues=parseSrt(DB.subs[t]);subSel.style.display="none";}
+ else {subsCues=[];subSel.style.display="none";subOv.textContent="";}
+}},1200);
+window.addEventListener("scarab-subs",e=>{
+ const title=curTitle()||"Current film";
+ DB.subFiles=DB.subFiles||{}; DB.subFiles[title]=DB.subFiles[title]||[];
+ (e.detail||[]).forEach(f=>{DB.subFiles[title]=DB.subFiles[title].filter(x=>x.name!==f.name);DB.subFiles[title].push(f);});
+ save(); refreshSubSel(title);
+ msg(" Subtitles attached: "+(e.detail||[]).map(f=>esc(f.name)).join(", "));
+});
 function parseSrt(text){
  return text.replace(/\r/g,"").split(/\n\n+/).map(block=>{
  const m=block.match(/(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)/);
