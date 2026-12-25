@@ -1,0 +1,227 @@
+! Scarab Player custom rules: betting banners (1XBET and mirrors) seen on episode sites
+||1xbet.com^
+||1xbet.eg^
+||1xbet.net^
+||1xbet.org^
+||1xbet.info^
+||1xbet.mobi^
+||1xbet1.com^
+||1xbet2.com^
+||1xbet3.com^
+||1xbet4.com^
+||1xbet5.com^
+||1xbet6.com^
+||1xbet7.com^
+||1xbet8.com^
+||1xbet9.com^
+||1xbet10.com^
+||1xbet-egypt.com^
+||1xbetegypt.com^
+||1xbetpromo.com^
+||1xbetpartners.com^
+||1xbet-affiliates.com^
+||1xbet-partners.com^
+||1xslot.com^
+||1xgames.com^
+||1xcasino.com^
+||melbet.com^
+||melbet.eg^
+||mostbet.com^
+||mostbet.eg^
+||linebet.com^
+||betwinner.com^
+||betwinner.eg^
+||22bet.com^
+||20bet.com^
+||parimatch.com^
+||parimatch.eg^
+||888starz.com^
+||888starz.bet^
+||stake.com^
+||stake.bet^
+||bc.game^
+||roobet.com^
+||duelbits.com^
+||rollbit.com^
+||gamdom.com^
+||rainbet.com^
+||bet365.com^
+||betway.com^
+||bwin.com^
+||unibet.com^
+||williamhill.com^
+||ladbrokes.com^
+||paddypower.com^
+||betfair.com^
+||draftkings.com^
+||fanduel.com^
+||betmgm.com^
+||caesars.com^
+||pointsbet.com^
+||betrivers.com^
+||wynnbet.com^
+||barstoolsportsbook.com^
+||superbook.com^
+||betonline.ag^
+||bovada.lv^
+||mybookie.ag^
+||xbet.ag^
+||sportsbetting.ag^
+||betus.com.pa^
+||gtbets.eu^
+||bookmaker.eu^
+||heritagesports.eu^
+||betanysports.eu^
+||youwager.lv^
+||betphoenix.ag^
+||wagerweb.ag^
+||betdsi.eu^
+||sportsbook.ag^
+||betcoin.ag^
+||nitrogensports.eu^
+||cloudbet.com^
+||sportsbet.io^
+||bitcasino.io^
+||mbitcasino.com^
+||fortunejack.com^
+||7bitcasino.com^
+||playamo.com^
+||casino-x.com^
+||vulkanvegas.com^
+||joycasino.com^
+||casino777.be^
+||casino.com^
+||888casino.com^
+||leovegas.com^
+||mrgreen.com^
+||casumo.com^
+||videoslots.com^
+||rizk.com^
+||dunder.com^
+||thrills.com^
+||kaboo.com^
+||betsson.com^
+||betsafe.com^
+||nordicbet.com^
+||triobet.com^
+||optibet.com^
+||olybet.com^
+||paf.com^
+||coolbet.com^
+||comeon.com^
+||hajper.com^
+||snabbare.com^
+||fastbet.com^
+||bethard.com^
+||speedybet.com^
+||sportingbet.com^
+||bwin.fr^
+||pmu.fr^
+||zebet.fr^
+||winamax.fr^
+||betclic.fr^
+||unibet.fr^
+||parionssport.fr^
+||fdj.fr^
+||genybet.fr^
+||netbet.fr^
+||vbet.com^
+||vbet.eg^
+||betandyou.com^
+||betandyou.eg^
+||megapari.com^
+||megapari.eg^
+||pin-up.com^
+||pinup.com^
+||pin-up.eg^
+||winwin.com^
+||winwin.eg^
+||rabona.com^
+||rabona.eg^
+||ggbet.com^
+||gg.bet^
+||ggbet.eg^
+||betmaster.com^
+||betmaster.eg^
+||jackpotcity.com^
+||spinpalace.com^
+||rubyfortune.com^
+||royalvegas.com^
+||platinumplay.com^
+||betway.eg^
+||1win.com^
+||1win.eg^
+||1win.pro^
+||1winaffiliates.com^
+||lucky1win.com^
+||win1xbet.com^
+||xbet1.com^
+||bet1x.com^
+||onebet.com^
+||onexbet.com^
+||1-x-bet.com^
+||1xbetvip.com^
+||vip1xbet.com^
+||1xbetbonus.com^
+||bonus1xbet.com^
+||1xbetpromocode.com^
+||1xbet-code.com^
+||1xbetcode.com^
+||1xbetarab.com^
+||1xbetarabia.com^
+||arab1xbet.com^
+||1xbetegypt.net^
+||egypt1xbet.com^
+||1xbet-eg.com^
+||eg1xbet.com^
+! Cosmetic: first-party banners linking to betting sites
+##a[href*="1xbet"]
+##a[href*="1xbet" i]
+##a[href*="melbet" i]
+##a[href*="mostbet" i]
+##a[href*="linebet" i]
+##a[href*="betwinner" i]
+##a[href*="parimatch" i]
+##a[href*="888starz" i]
+##a[href*="megapari" i]
+##a[href*="pin-up" i]
+##a[href*="1win" i]
+##a[href*="ggbet" i]
+##img[src*="1xbet" i]
+##img[alt*="1xbet" i]
+##img[src*="melbet" i]
+##img[src*="mostbet" i]
+##img[src*="betwinner" i]
+##img[src*="parimatch" i]
+##iframe[src*="1xbet" i]
+##iframe[src*="melbet" i]
+##[class*="1xbet" i]
+##[id*="1xbet" i]
+##[class*="betting-banner" i]
+##[class*="bet-banner" i]
+##[id*="betting-banner" i]
+! Common ad networks (EasyList not bundled; covered here + host block in main)
+||doubleclick.net^
+||googlesyndication.com^
+||googleadservices.com^
+||adservice.google.com^
+||popads.net^
+||popcash.net^
+||propellerads.com^
+||exoclick.com^
+||juicyads.com^
+||adsterra.com^
+||hilltopads.net^
+||trafficjunky.net^
+||adnxs.com^
+||adsrvr.org^
+||criteo.com^
+||taboola.com^
+||outbrain.com^
+||mgid.com^
+||revcontent.com^
+||zergnet.com^
+||content.ad^
+||adroll.com^
+||quantserve.com^
+||scorecardresearch.com^

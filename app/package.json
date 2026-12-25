@@ -10,7 +10,8 @@
       "features.js",
       "build/icon.ico",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "filters/*"
     ],
     "nsis": {
       "artifactName": "ScarabPlayer-Setup.${ext}",
@@ -39,7 +40,7 @@
       }
     ]
   },
-  "description": "Scarab Player — episode queue player that plays episode links back-to-back with multi-server support",
+  "description": "Scarab Player \u2014 episode queue player that plays episode links back-to-back with multi-server support",
   "devDependencies": {
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8"
@@ -51,7 +52,7 @@
     "dist": "electron-builder --win nsis",
     "start": "electron ."
   },
-  "version": "1.6.1",
+  "version": "1.6.2",
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-updater": "^6.8.11"
