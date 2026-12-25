@@ -1,0 +1,47 @@
+{
+  "author": "FeTTo94",
+  "build": {
+    "appId": "com.fetto94.scarabplayer",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "features.js",
+      "build/icon.ico",
+      "build/icon.png",
+      "package.json"
+    ],
+    "nsis": {
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "ScarabPlayer-Setup.${ext}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerHeaderIcon": "build/icon.ico",
+      "installerIcon": "build/icon.ico",
+      "oneClick": false,
+      "perMachine": false,
+      "shortcutName": "Scarab Player",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "productName": "Scarab Player",
+    "win": {
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "target": "nsis"
+    }
+  },
+  "description": "Scarab Player \u2014 episode queue player that plays episode links back-to-back with multi-server support",
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "scarab-player",
+  "scripts": {
+    "dist": "electron-builder --win nsis",
+    "start": "electron ."
+  },
+  "version": "1.4.0"
+}
