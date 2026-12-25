@@ -1447,30 +1447,73 @@
       else serverBtn.addEventListener("click", function(){ switchServer((item.server + 1) % item.servers.length); });
       nav.querySelector('[data-wv="fullscreen"]').addEventListener("click", function(){ toggleFullscreen(); });
       nav.querySelector('[data-wv="add-next"]').addEventListener("click", async function(){
-        var btn=this; btn.disabled=true; var old=btn.innerHTML; btn.textContent="Scanning page…";
+        var btn=this; btn.disabled=true; var old=btn.innerHTML; btn.textContent="Scanning all following episodes…";
         try{
-          var found=await wv.executeJavaScript(`(function(){
-            var cur=location.href;
-            function epNum(t){var m=String(t||'').match(/(?:episode|ep|حلقة|الحلقة)[^0-9]{0,12}(\d{1,4})/i)||String(t||'').match(/[\/_-](\d{1,4})(?:[\/_-]|$)/);return m?parseInt(m[1],10):null;}
-            var curEp=epNum(cur)||epNum(document.title);
-            var seen={},out=[];
-            document.querySelectorAll('a[href]').forEach(function(a,idx){
-              var href; try{href=new URL(a.getAttribute('href'),cur).href;}catch(e){return;}
-              if(!/^https?:/.test(href)||href.split('#')[0]===cur.split('#')[0]||seen[href])return;
-              var txt=((a.innerText||a.textContent||'')+' '+(a.getAttribute('aria-label')||'')+' '+(a.title||'')).replace(/\s+/g,' ').trim();
-              var rel=(a.getAttribute('rel')||'').toLowerCase();
-              var ep=epNum(txt)||epNum(href);
-              var score=0;
-              if(rel.split(/\s+/).indexOf('next')>=0)score+=100;
-              if(/next\s*(episode|ep)?|الحلقة\s*التالية|التالي/i.test(txt))score+=80;
-              if(ep!==null&&(curEp===null||ep>curEp))score+=50;
-              if(/episode|حلقة/i.test(txt+' '+href))score+=20;
-              if(score<50)return;
-              seen[href]=1;
-              out.push({url:href,title:txt.slice(0,90)||('Episode '+(ep||'')),ep:ep,score:score,idx:idx});
-            });
-            out.sort(function(x,y){ if(x.ep!==null&&y.ep!==null&&x.ep!==y.ep)return x.ep-y.ep; return (y.score-x.score)||(x.idx-y.idx); });
-            return out.slice(0,100);
+          var found=await wv.executeJavaScript(`(async function(){
+            // Collect ALL following episodes: episode list on this page PLUS
+            // following the next-episode link chain page by page (fetch +
+            // parse), because many sites expose only "next" per page and
+            // episode URLs are opaque (not a generic pattern).
+            var MAX_PAGES=120, MAX_EPS=500;
+            function epNum(s){var m=String(s||'').match(/(?:episode|ep|حلقة|الحلقة)[^0-9]{0,12}(\d{1,4})/i)||String(s||'').match(/[\/_-](\d{1,4})(?:[\/_-]|$)/);return m?parseInt(m[1],10):null;}
+            function norm(u){try{var x=new URL(u);x.hash='';return x.href;}catch(e){return u;}}
+            var startUrl=norm(location.href);
+            var curEp=epNum(startUrl)||epNum(document.title);
+            var seen={}, visited={}, out=[], order=0;
+            seen[startUrl]=1;
+            function scan(doc,pageUrl){
+              var nextUrl=null,nextScore=-1;
+              doc.querySelectorAll('a[href]').forEach(function(a,idx){
+                var href; try{href=norm(new URL(a.getAttribute('href'),pageUrl).href);}catch(e){return;}
+                if(!/^https?:/.test(href))return;
+                var txt=((a.innerText||a.textContent||'')+' '+(a.getAttribute('aria-label')||'')+' '+(a.title||'')).replace(/\s+/g,' ').trim();
+                var rel=(a.getAttribute('rel')||'').toLowerCase();
+                var ep=epNum(txt)||epNum(href);
+                var isNext=rel.split(/\s+/).indexOf('next')>=0||/next\s*(episode|ep)?|الحلقة\s*التالية|التالي/i.test(txt);
+                if(isNext&&href!==pageUrl){var s=(rel.indexOf('next')>=0?100:80)+(ep!==null?10:0);
+                  if(s>nextScore){nextScore=s;nextUrl=href;}}
+                if(seen[href])return;
+                var score=0;
+                if(isNext)score+=80;
+                if(ep!==null&&(curEp===null||ep>curEp))score+=50;
+                if(/episode|حلقة/i.test(txt+' '+href))score+=20;
+                if(/^\d{1,4}$/.test(txt)&&(curEp===null||parseInt(txt,10)>curEp))score+=50;
+                if(score<50)return;
+                if(ep!==null&&curEp!==null&&ep<=curEp)return;
+                seen[href]=1;
+                out.push({url:href,title:txt.slice(0,90)||(ep!==null?('Episode '+ep):href),ep:ep,score:score,idx:order++});
+              });
+              // <link rel=next> in head
+              var ln=doc.querySelector('link[rel="next"][href]');
+              if(ln&&!nextUrl){try{nextUrl=norm(new URL(ln.getAttribute('href'),pageUrl).href);}catch(e){}}
+              return nextUrl;
+            }
+            var pageUrl=startUrl, doc=document;
+            for(var page=0;page<MAX_PAGES&&out.length<MAX_EPS;page++){
+              if(visited[pageUrl])break; visited[pageUrl]=1;
+              var nextUrl=scan(doc,pageUrl);
+              if(!nextUrl||visited[nextUrl])break;
+              // ensure the next page itself is in the list even if its
+              // anchor text was not recognised as an episode
+              if(!seen[nextUrl]){seen[nextUrl]=1;
+                out.push({url:nextUrl,title:'Episode '+(epNum(nextUrl)||''),ep:epNum(nextUrl),score:80,idx:order++});}
+              try{
+                var res=await fetch(nextUrl,{credentials:'include'});
+                if(!res.ok)break;
+                var html=await res.text();
+                doc=new DOMParser().parseFromString(html,'text/html');
+                pageUrl=nextUrl;
+                // title the chain entry from its own page when generic
+                var ent=out[out.length-1];
+                if(ent&&ent.url===nextUrl&&doc.title&&!/^Episode \d*$/.test(ent.title)===false)ent.title=doc.title.slice(0,90);
+              }catch(e){break;}
+            }
+            out.sort(function(x,y){
+              if(x.ep!==null&&y.ep!==null&&x.ep!==y.ep)return x.ep-y.ep;
+              if(x.ep!==null&&y.ep===null)return -1;
+              if(x.ep===null&&y.ep!==null)return 1;
+              return x.idx-y.idx;});
+            return out.slice(0,MAX_EPS);
           })()`);
           var existing={}; state.items.forEach(function(it){existing[it.url]=1;(it.servers||[]).forEach(function(sv){existing[sv.url]=1;});});
           found=(found||[]).filter(function(f){return !existing[f.url];});
@@ -1777,7 +1820,11 @@ b.addEventListener('click',function(){if(!halqat.adblockState)return;halqat.adbl
   <div id="remoteAddr"></div>
   <div id="remoteAlts" style="color:var(--muted);font-size:12.5px;line-height:1.7"></div>
   <div id="remoteStatus">Starting…</div>
-  <p style="font-size:12px;margin-top:10px">Phone says it cannot reach the PC? Check Windows Firewall allows Scarab Player on <b>Private</b> networks (port 9334), turn off any VPN on the phone or PC, and make sure the router's AP/client isolation is off.</p>
+  <div id="remoteFixWrap" style="margin-top:12px;display:none">
+    <p id="remoteFixText" style="font-size:12.5px;margin:0 0 8px">Your phone cannot reach this PC yet — Windows Firewall is probably blocking Scarab Remote. One click fixes it; Windows will ask for permission once.</p>
+    <button id="remoteFixBtn" type="button" style="background:var(--gold);border:0;border-radius:999px;padding:10px 26px;font-weight:800;cursor:pointer">Fix connection</button>
+    <div id="remoteFixStatus" style="font-size:12.5px;margin-top:8px;color:var(--muted)"></div>
+  </div>
   <button id="remoteNewPin" type="button" style="margin-top:6px;background:transparent;color:var(--gold-2);border:1px solid var(--amber);border-radius:999px;padding:8px 20px;font-weight:700;cursor:pointer">New PIN</button>
   <form method="dialog" style="display:inline"><button id="remoteClose" type="submit">Close</button></form>
 </dialog>
@@ -1789,6 +1836,8 @@ function showRemoteInfo(r){
   var alts=(r.candidates||[]).filter(function(c){return c.ip!==r.ip;});
   document.getElementById('remoteAlts').innerHTML=alts.length?
     ('If that address does not work, try:<br>'+alts.map(function(c){return c.ip+':'+r.port+' ('+c.name+')';}).join('<br>')):'';
+  var fw=document.getElementById('remoteFixWrap');
+  if(fw)fw.style.display=(r.firewallRule==='missing')?'block':'none';
   document.getElementById('remoteStatus').textContent=r.listening?
     ('● Listening on '+r.ip+':'+r.port+(r.fixedPort?'':' (fallback port — use this exact port)')+' · self-test '+(r.selfTest||'?')+'. Waiting for your phone…'):
     ('✕ NOT listening'+(r.error?(': '+r.error):'')+'. Close other Scarab Player copies and reopen the app.');
@@ -1804,6 +1853,20 @@ document.addEventListener('click',async function(e){
     var r=isNewPin&&halqat.remoteRegenerate?await halqat.remoteRegenerate():await halqat.remoteStart();
     showRemoteInfo(r);
   }catch(err){ st.textContent='Remote failed: '+(err&&err.message||err); }
+});
+document.addEventListener('click',async function(e){
+  if(!e.target.closest('#remoteFixBtn'))return;
+  var btn=document.getElementById('remoteFixBtn'),st=document.getElementById('remoteFixStatus');
+  btn.disabled=true; btn.textContent='Fixing… approve the Windows prompt';
+  try{
+    var r=await halqat.remoteFixFirewall();
+    showRemoteInfo(r);
+    if(r.ok){ st.textContent='✓ Fixed. Now scan the QR code again with your phone.';
+      document.getElementById('remoteFixWrap').style.display='block';
+      document.getElementById('remoteFixText').textContent='Connection fixed automatically — no manual firewall steps needed.'; }
+    else st.textContent='Could not fix automatically ('+(r.error||'unknown')+'). Press Fix connection again and approve the Windows permission prompt. Also turn off any VPN on phone/PC.';
+  }catch(err){ st.textContent='Fix failed: '+(err&&err.message||err); }
+  btn.disabled=false; btn.textContent='Fix connection';
 });
 if(window.halqat&&halqat.onAppFullscreen)halqat.onAppFullscreen(function(on){document.body.classList.toggle('app-fullscreen',!!on);});
 </script>

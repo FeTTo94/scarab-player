@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('halqat', {
   readTextFile: (p) => ipcRenderer.invoke('read-text-file', p),
   remoteStart: () => ipcRenderer.invoke('remote-start'),
   remoteRegenerate: () => ipcRenderer.invoke('remote-regenerate'),
+  remoteFixFirewall: () => ipcRenderer.invoke('remote-fix-firewall'),
   remoteTrusted: () => ipcRenderer.invoke('remote-trusted'),
   remoteRevoke: (id) => ipcRenderer.invoke('remote-revoke', id),
   getPath: (file) => { try { return webUtils.getPathForFile(file); } catch (e) { return file.path || ''; } },

@@ -402,26 +402,68 @@ function ensureRemote(){
 async function remoteInfo(){
   const info=await ensureRemote().start();
   let qrDataUrl=''; try{qrDataUrl=await require('qrcode').toDataURL(info.qrPayload,{width:240,margin:1});}catch(e){console.error('[remote] QR failed',e);}
-  return {...info,qrDataUrl};
+  return {...info,qrDataUrl,firewallRule:await firewallRulePresent()};
 }
 ipcMain.handle('remote-start',()=>remoteInfo());
 ipcMain.handle('remote-regenerate',async()=>{ ensureRemote().regeneratePin(); return remoteInfo(); });
 
-// Best-effort Windows Firewall rule (inbound TCP 9334, Private profile).
-// The installer adds the same rule; this covers updates that skipped it.
-// netsh needs admin, so failure is expected and harmless when not elevated —
-// the dialog shows a hint instead. Attempted once per version.
-function firewallAttempt(){
+// Windows Firewall for Scarab Remote — handled by the app/installer,
+// NEVER by the user manually. Installer adds program+port rules
+// (private+public) with one UAC prompt if needed; the Remote dialog's
+// "Fix connection" button re-runs the same elevated fix and retests.
+const { execFile } = require('child_process');
+function netsh(args, timeout=15000){
+  return new Promise(resolve=>{
+    if(process.platform!=='win32')return resolve({ok:false,error:'not-windows',stdout:''});
+    execFile('netsh',args,{windowsHide:true,timeout},(err,stdout,stderr)=>
+      resolve({ok:!err,error:err?String(stderr||err.message||err):'',stdout:String(stdout||'')}));
+  });
+}
+async function firewallRulePresent(){
+  if(process.platform!=='win32')return 'n/a';
+  const r=await netsh(['advfirewall','firewall','show','rule','name=Scarab Player Remote']);
+  return r.ok?'present':'missing';
+}
+function firewallBatPath(){ return path.join(app.getPath('temp'),'scarab-firewall.bat'); }
+function writeFirewallBat(){
+  const exe=process.execPath;
+  const lines=['@echo off',
+    'netsh advfirewall firewall delete rule name="Scarab Player Remote" >nul 2>&1',
+    'netsh advfirewall firewall delete rule name="Scarab Player Remote App" >nul 2>&1',
+    'netsh advfirewall firewall add rule name="Scarab Player Remote" dir=in action=allow protocol=TCP localport=9334-9340 profile=private,public',
+    'netsh advfirewall firewall add rule name="Scarab Player Remote App" dir=in action=allow program="'+exe+'" profile=private,public enable=yes'];
+  const bat=firewallBatPath(); fs.writeFileSync(bat,lines.join('\r\n')+'\r\n'); return bat;
+}
+async function firewallFix(elevate){
+  if(process.platform!=='win32')return {ok:false,error:'not-windows'};
+  const bat=writeFirewallBat();
+  // silent attempt first (already admin / rule add allowed)
+  await new Promise(res=>execFile('cmd.exe',['/c',bat],{windowsHide:true,timeout:30000},()=>res()));
+  if(await firewallRulePresent()==='present')return {ok:true,elevated:false};
+  if(!elevate)return {ok:false,error:'needs-admin'};
+  // One UAC prompt; waits until the elevated batch finishes.
+  const ps="Start-Process -FilePath '"+bat.replace(/'/g,"''")+"' -Verb RunAs -Wait";
+  const r=await new Promise(resolve=>execFile('powershell.exe',
+    ['-NoProfile','-ExecutionPolicy','Bypass','-Command',ps],
+    {windowsHide:true,timeout:120000},(err,stdout,stderr)=>
+      resolve({err,stdout:String(stdout||''),stderr:String(stderr||'')})));
+  const present=await firewallRulePresent();
+  if(present==='present')return {ok:true,elevated:true};
+  return {ok:false,elevated:true,error:r.err?('UAC declined or failed: '+(r.stderr||r.err.message)):'rule still missing after elevation'};
+}
+ipcMain.handle('remote-fix-firewall',async()=>{
+  const fix=await firewallFix(true);
+  const info=await remoteInfo(); // retest listening after the fix
+  return {...fix,...info,firewallRule:await firewallRulePresent()};
+});
+// On launch: silent attempt only (no surprise UAC). Installer already
+// prompted once if needed; dialog Fix button covers declined cases.
+async function firewallAttempt(){
   if(process.platform!=='win32')return;
   try{
-    const flag=path.join(app.getPath('userData'),'fw-rule-'+app.getVersion());
-    if(fs.existsSync(flag))return;
-    fs.writeFileSync(flag,'1');
-    require('child_process').execFile('netsh',
-      ['advfirewall','firewall','add','rule','name=Scarab Player Remote','dir=in','action=allow',
-       'protocol=TCP','localport='+REMOTE_PORT,'profile=private'],
-      {windowsHide:true,timeout:15000},
-      (err,stdout)=>console.log('[remote] firewall rule attempt:',err?('failed (needs admin, installer rule/hint covers it)'):String(stdout).trim()));
+    if(await firewallRulePresent()==='present'){console.log('[remote] firewall rule present');return;}
+    const r=await firewallFix(false);
+    console.log('[remote] firewall silent fix:',r.ok?'ok':r.error);
   }catch(e){console.log('[remote] firewall attempt error',e);}
 }
 
