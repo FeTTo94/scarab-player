@@ -1417,6 +1417,7 @@
         '<span class="wv-sep"></span>' +
         '<button type="button" data-wv="prev-ep" title="Previous episode">'+ico('<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/>')+'Prev episode</button>' +
         '<button type="button" data-wv="next-ep" title="Next episode">'+ico('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>')+'Next episode</button>' +
+        '<button type="button" data-wv="add-next" title="Find following episode links on this page and add them to the queue">'+ico('<path d="M12 5v14"/><path d="M5 12h14"/>')+'Add next episodes</button>' +
         '<button type="button" data-wv="server" title="Switch to another server for this episode">'+ico('<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>')+'Switch server</button>' +
         '<span class="wv-sep"></span>' +
         '<button type="button" data-wv="fullscreen" title="Fullscreen (F)">'+ico('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>')+'Fullscreen</button>' +
@@ -1445,6 +1446,56 @@
       if (!item.servers || item.servers.length < 2) serverBtn.style.display = "none";
       else serverBtn.addEventListener("click", function(){ switchServer((item.server + 1) % item.servers.length); });
       nav.querySelector('[data-wv="fullscreen"]').addEventListener("click", function(){ toggleFullscreen(); });
+      nav.querySelector('[data-wv="add-next"]').addEventListener("click", async function(){
+        var btn=this; btn.disabled=true; var old=btn.innerHTML; btn.textContent="Scanning page…";
+        try{
+          var found=await wv.executeJavaScript(`(function(){
+            var cur=location.href;
+            function epNum(t){var m=String(t||'').match(/(?:episode|ep|حلقة|الحلقة)[^0-9]{0,12}(\d{1,4})/i)||String(t||'').match(/[\/_-](\d{1,4})(?:[\/_-]|$)/);return m?parseInt(m[1],10):null;}
+            var curEp=epNum(cur)||epNum(document.title);
+            var seen={},out=[];
+            document.querySelectorAll('a[href]').forEach(function(a,idx){
+              var href; try{href=new URL(a.getAttribute('href'),cur).href;}catch(e){return;}
+              if(!/^https?:/.test(href)||href.split('#')[0]===cur.split('#')[0]||seen[href])return;
+              var txt=((a.innerText||a.textContent||'')+' '+(a.getAttribute('aria-label')||'')+' '+(a.title||'')).replace(/\s+/g,' ').trim();
+              var rel=(a.getAttribute('rel')||'').toLowerCase();
+              var ep=epNum(txt)||epNum(href);
+              var score=0;
+              if(rel.split(/\s+/).indexOf('next')>=0)score+=100;
+              if(/next\s*(episode|ep)?|الحلقة\s*التالية|التالي/i.test(txt))score+=80;
+              if(ep!==null&&(curEp===null||ep>curEp))score+=50;
+              if(/episode|حلقة/i.test(txt+' '+href))score+=20;
+              if(score<50)return;
+              seen[href]=1;
+              out.push({url:href,title:txt.slice(0,90)||('Episode '+(ep||'')),ep:ep,score:score,idx:idx});
+            });
+            out.sort(function(x,y){ if(x.ep!==null&&y.ep!==null&&x.ep!==y.ep)return x.ep-y.ep; return (y.score-x.score)||(x.idx-y.idx); });
+            return out.slice(0,100);
+          })()`);
+          var existing={}; state.items.forEach(function(it){existing[it.url]=1;(it.servers||[]).forEach(function(sv){existing[sv.url]=1;});});
+          found=(found||[]).filter(function(f){return !existing[f.url];});
+          if(!found.length){ showMsg("No following episode links found on this page. Open the episode list page on the site and try again.","warn"); return; }
+          var dlg=document.createElement("dialog");
+          dlg.style.cssText="border:1px solid var(--amber);border-radius:18px;background:#14100a;color:var(--text);padding:24px;max-width:min(560px,94vw);max-height:84vh";
+          dlg.innerHTML="<h3 style='margin:0 0 8px'>Add next episodes?</h3><p style='color:var(--muted)'>Found "+found.length+" link(s) in order. Uncheck any you do not want.</p><div style='overflow:auto;max-height:50vh;text-align:left'>"+
+            found.map(function(f,i){return "<label style='display:block;padding:7px 0;border-bottom:1px solid #2a2113'><input type=checkbox checked data-i='"+i+"'> <b>"+String(f.title||f.url).replace(/</g,"&lt;")+"</b><br><small style='color:var(--muted);word-break:break-all'>"+f.url.replace(/</g,"&lt;")+"</small></label>";}).join("")+
+            "</div><div style='margin-top:16px;display:flex;gap:10px;justify-content:flex-end'><button type=button data-act=cancel>Cancel</button><button type=button data-act=add style='background:var(--gold);border:0;border-radius:999px;padding:9px 22px;font-weight:800;cursor:pointer'>Add to queue</button></div>";
+          document.body.appendChild(dlg); dlg.showModal();
+          dlg.addEventListener("click",function(ev){
+            var act=ev.target&&ev.target.dataset&&ev.target.dataset.act; if(!act)return;
+            if(act==="add"){
+              var picked=[].slice.call(dlg.querySelectorAll("input[type=checkbox]:checked")).map(function(c){return found[+c.dataset.i];});
+              var lines=picked.map(function(f){return String(f.title||"").replace(/\|/g,"-")+" | "+f.url;}).join("\n");
+              var parsed=parseLines(lines);
+              state.items=state.items.concat(parsed.items);
+              syncTextarea(); save(); renderList(); renderTransport();
+              showMsg("Added "+parsed.items.length+" episode(s) to the queue in order.","ok");
+            }
+            dlg.close(); dlg.remove();
+          });
+        }catch(e){ showMsg("Could not scan this page for episode links: "+(e&&e.message||e),"err"); }
+        finally{ btn.disabled=false; btn.innerHTML=old; }
+      });
       var syncNav=function(){ try{
         nav.querySelector('[data-wv="back"]').disabled = !wv.canGoBack();
         nav.querySelector('[data-wv="forward"]').disabled = !wv.canGoForward();
