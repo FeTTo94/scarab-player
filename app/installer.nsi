@@ -29,10 +29,10 @@ BrandingText "Scarab Player"
 
 !insertmacro MUI_LANGUAGE "English"
 
-VIProductVersion "1.6.4.0"
+VIProductVersion "1.6.5.0"
 VIAddVersionKey "ProductName" "Scarab Player"
 VIAddVersionKey "FileDescription" "Scarab Player Setup"
-VIAddVersionKey "FileVersion" "1.6.4.0"
+VIAddVersionKey "FileVersion" "1.6.5.0"
 VIAddVersionKey "CompanyName" "FeTTo94"
 
 Section "Install"
@@ -44,7 +44,7 @@ Section "Install"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\ScarabPlayer" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayName" "Scarab Player"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.6.4"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.6.5"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "Publisher" "FeTTo94"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -55,6 +55,14 @@ Section "Install"
   CreateDirectory "$SMPROGRAMS\Scarab Player"
   CreateShortcut "$SMPROGRAMS\Scarab Player\Scarab Player.lnk" "$INSTDIR\Scarab Player.exe" "" "$INSTDIR\icon.ico" 0
   CreateShortcut "$SMPROGRAMS\Scarab Player\Uninstall Scarab Player.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
+
+  ; Scarab Remote: allow the phone (Wi-Fi) to reach this PC (wired LAN, same
+  ; router) on the fixed pairing port. Private profile only. Best effort:
+  ; adding a rule needs admin, so this silently no-ops for a per-user install
+  ; and the app dialog shows the manual hint instead.
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Scarab Player Remote"'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Scarab Player Remote" dir=in action=allow protocol=TCP localport=9334 profile=private'
+  Pop $0
 SectionEnd
 
 Function .onInstSuccess
@@ -66,6 +74,8 @@ Function .onInstSuccess
 FunctionEnd
 
 Section "Uninstall"
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Scarab Player Remote"'
+  Pop $0
   Delete "$DESKTOP\Scarab Player.lnk"
   RMDir /r "$SMPROGRAMS\Scarab Player"
   RMDir /r "$INSTDIR"

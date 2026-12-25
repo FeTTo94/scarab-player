@@ -8,6 +8,13 @@ Black basalt and gold pharaonic interface matching the Gold Edition mockup: full
 
 Scarab Player is a small Windows program for watching a series without opening every episode yourself. Paste the link of each episode on its own line, in order, and it plays them one after another online from their original source. It remembers where you stopped, so you can close it and continue from the same episode.
 
+## 🆕 v1.6.5
+
+- **Scarab Remote pairing fixed** — fixed port **9334**, server starts with the app, correct wired-LAN address shown first (virtual adapters skipped, alternatives listed), PIN stays valid for the session, installer adds a Private-profile Windows Firewall rule for port 9334. Phone on Wi-Fi + PC on cable (same router) works.
+- **Ad blocker forced to Strong** (one-time migration over a saved Light setting) and now also kills click-hijack layers, betting video overlays and popunders inside episode pages; the header counter counts those too.
+- **Website player controls work** — play/pause, ±10s seek, volume and progress drive the website's own video; the site's fullscreen button truly enlarges; controls and cursor auto-hide when idle.
+- **Floating website toolbar** — labelled Back to Library, Back/Forward, Reload, Prev/Next episode, Switch server, Fullscreen, Ads and Open in browser; auto-hides, reappears on mouse move/top edge, **Esc** returns to the library.
+
 ## ✨ Features
 
 - **Back-to-back playback** — episodes play in order; YouTube, Vimeo and direct mp4/webm links advance automatically when an episode ends, and other sites use a timer you set in minutes.

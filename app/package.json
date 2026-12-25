@@ -5,13 +5,16 @@
     "asar": true,
     "files": [
       "main.js",
+      "remote-server.js",
+      "adblock-guard.js",
       "preload.js",
       "index.html",
       "features.js",
       "build/icon.ico",
       "build/icon.png",
       "package.json",
-      "filters/*"
+      "filters/*",
+      "guest-video.js"
     ],
     "nsis": {
       "artifactName": "ScarabPlayer-Setup.${ext}",
@@ -52,7 +55,7 @@
     "dist": "electron-builder --win nsis",
     "start": "electron ."
   },
-  "version": "1.6.4",
+  "version": "1.6.5",
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-updater": "^6.8.11",

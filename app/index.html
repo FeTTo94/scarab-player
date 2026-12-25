@@ -460,7 +460,12 @@
   .stage:fullscreen{background:#000}
   .stage:fullscreen .screen{height:100%;flex:1;min-height:0}
   .stage.controls-hidden{cursor:none}
-  .stage.controls-hidden .transport,.stage.controls-hidden .wv-nav{opacity:0;pointer-events:none;transition:opacity .35s}
+  .stage.controls-hidden .transport,.stage.controls-hidden .wv-nav,.stage.controls-hidden .progress-row{opacity:0;pointer-events:none;transition:opacity .35s}
+  body.guest-fs .stage{position:fixed;inset:0;z-index:999;background:#000;display:flex;flex-direction:column}
+  body.guest-fs .stage .screen{flex:1;height:auto;min-height:0}
+  body.guest-fs .stage .transport,body.guest-fs .stage .progress-row{position:relative;z-index:2}
+  .stage .transport.dead .vol-wrap,.stage .transport.dead #heroPlayPause,.stage .transport.dead #seekBackBtn,.stage .transport.dead #seekFwdBtn{display:none}
+  .stage .progress-row.dead{display:none}
   .transport,.wv-nav{transition:opacity .2s}
   .status-bar{flex:none}
   .main-col{overflow-y:auto;min-height:0}
@@ -485,7 +490,14 @@
   .screen webview{display:flex}
   .wv-wrap{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
   .wv-wrap webview{position:absolute;inset:0;width:100%;height:100%;display:flex;border:0;min-width:0;min-height:0}
-  .wv-nav{position:absolute;top:0;left:0;right:0;z-index:6;background:rgba(16,12,7,.88);backdrop-filter:blur(6px)}
+  .wv-nav{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 20px);padding:8px 10px;border:1px solid rgba(212,175,55,.45);border-radius:16px;background:rgba(13,10,6,.92);backdrop-filter:blur(8px);box-shadow:0 14px 40px rgba(0,0,0,.65);transition:opacity .25s,transform .25s}
+  .stage.controls-hidden .wv-nav{transform:translateX(-50%) translateY(-8px)}
+  .wv-nav button{display:inline-flex;align-items:center;gap:6px;background:rgba(255,244,214,.06);color:#f5ead2;border:1px solid rgba(212,175,55,.35);border-radius:999px;padding:7px 12px;cursor:pointer;font-weight:700;font-size:13px;white-space:nowrap}
+  .wv-nav button:hover:not(:disabled){border-color:var(--amber);background:rgba(212,175,55,.18);color:#fff}
+  .wv-nav button:disabled{opacity:.35;cursor:default}
+  .wv-nav button.wv-home{background:linear-gradient(180deg,#e8c96a,#b8860b);color:#1a1205;border-color:#f3dc9a;font-weight:800}
+  .wv-nav .wv-sep{width:1px;height:22px;background:rgba(212,175,55,.3)}
+  .wv-nav .wv-url{color:var(--muted);font-size:11.5px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   body:has(.stage.playing) .main-col{overflow:hidden;display:flex;flex-direction:column}
   body:has(.stage.playing) .wrap{flex:1;min-height:0;display:flex;flex-direction:column}
   body:has(.stage.playing) .hero-grid{flex:1;min-height:0}
@@ -583,6 +595,8 @@
             </div>
             <div class="transport">
               <button class="tbtn icon-only plain" id="heroPlayPause" type="button" title="Play / pause" aria-label="Play or pause">&#10073;&#10073;</button>
+              <button class="tbtn plain" id="seekBackBtn" type="button" title="Back 10 seconds" aria-label="Back 10 seconds">&#8630;10</button>
+              <button class="tbtn plain" id="seekFwdBtn" type="button" title="Forward 10 seconds" aria-label="Forward 10 seconds">10&#8631;</button>
               <button class="tbtn icon-only plain" id="prevBtn" type="button" disabled title="Previous episode" aria-label="Previous episode">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>
               </button>
@@ -706,7 +720,7 @@
 <footer class="status-bar">
   <div class="status-left"><span id="statusLeft">Local library ready</span><span class="status-dot" aria-hidden="true"></span><b id="crumbTitle" class="status-crumb">Now Playing</b></div>
   <div class="status-center"><span>Experience Ancient Egypt in Brilliant Detail</span></div>
-  <div class="status-right">v1.6.4 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
+  <div class="status-right">v1.6.5 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
 </footer>
 
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -1374,13 +1388,26 @@
       // that refuse embedding load here like in a normal browser window.
       var wrap = document.createElement("div"); wrap.className = "wv-wrap";
       var nav = document.createElement("div"); nav.className = "wv-nav";
-      nav.innerHTML = '<button type="button" data-wv="back" title="Back">&#8592; Back</button>' +
-        '<button type="button" data-wv="reload" title="Reload">&#8635; Reload</button>' +
-        '<span class="wv-url"></span>' +
-        '<button type="button" data-wv="ads" title="Toggle ad blocker for this site">&#128737; Ads: On</button>' +
-        '<button type="button" data-wv="external" title="Open in your browser">Open in browser</button>';
+      var ico=function(p){return '<svg class="lucide" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>';};
+      nav.setAttribute("aria-label","Website player toolbar");
+      nav.innerHTML =
+        '<button type="button" class="wv-home" data-wv="library" title="Stop this website and return to your library (Esc)">'+ico('<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>')+'Back to Library</button>' +
+        '<span class="wv-sep"></span>' +
+        '<button type="button" data-wv="back" title="Previous page on this website">'+ico('<path d="m15 18-6-6 6-6"/>')+'Back</button>' +
+        '<button type="button" data-wv="forward" title="Next page on this website">'+ico('<path d="m9 18 6-6-6-6"/>')+'Forward</button>' +
+        '<button type="button" data-wv="reload" title="Reload this page">'+ico('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>')+'Reload</button>' +
+        '<span class="wv-sep"></span>' +
+        '<button type="button" data-wv="prev-ep" title="Previous episode">'+ico('<polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/>')+'Prev episode</button>' +
+        '<button type="button" data-wv="next-ep" title="Next episode">'+ico('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>')+'Next episode</button>' +
+        '<button type="button" data-wv="server" title="Switch to another server for this episode">'+ico('<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>')+'Switch server</button>' +
+        '<span class="wv-sep"></span>' +
+        '<button type="button" data-wv="fullscreen" title="Fullscreen (F)">'+ico('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>')+'Fullscreen</button>' +
+        '<button type="button" data-wv="ads" title="Toggle ad blocker for this site">'+ico('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>')+'Ads: On</button>' +
+        '<button type="button" data-wv="external" title="Open this page in your browser">'+ico('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>')+'Open in browser</button>' +
+        '<span class="wv-url"></span>';
       var wv = document.createElement("webview");
       wv.setAttribute("partition", "persist:scarab");
+      wv.setAttribute("allowfullscreen", ""); // inner player fullscreen button must work
       wv.setAttribute("useragent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
       wv.src = item.url;
       wrap.appendChild(nav); wrap.appendChild(wv);
@@ -1388,8 +1415,24 @@
       var urlEl = nav.querySelector(".wv-url");
       var showUrl = function(){ try{ urlEl.textContent = wv.getURL(); }catch(e){ urlEl.textContent = item.url; } };
       urlEl.textContent = item.url;
+      nav.querySelector('[data-wv="library"]').addEventListener("click", function(){ backToLibrary(); });
       nav.querySelector('[data-wv="back"]').addEventListener("click", function(){ try{ if (wv.canGoBack()) wv.goBack(); }catch(e){} });
+      nav.querySelector('[data-wv="forward"]').addEventListener("click", function(){ try{ if (wv.canGoForward()) wv.goForward(); }catch(e){} });
       nav.querySelector('[data-wv="reload"]').addEventListener("click", function(){ try{ wv.reload(); }catch(e){} });
+      var prevEpBtn=nav.querySelector('[data-wv="prev-ep"]'), nextEpBtn=nav.querySelector('[data-wv="next-ep"]'), serverBtn=nav.querySelector('[data-wv="server"]');
+      prevEpBtn.disabled = !(state.index > 0);
+      nextEpBtn.disabled = !(state.index >= 0 && state.index < state.items.length - 1);
+      prevEpBtn.addEventListener("click", function(){ playAt(state.index - 1); });
+      nextEpBtn.addEventListener("click", function(){ playAt(state.index + 1); });
+      if (!item.servers || item.servers.length < 2) serverBtn.style.display = "none";
+      else serverBtn.addEventListener("click", function(){ switchServer((item.server + 1) % item.servers.length); });
+      nav.querySelector('[data-wv="fullscreen"]').addEventListener("click", function(){ toggleFullscreen(); });
+      var syncNav=function(){ try{
+        nav.querySelector('[data-wv="back"]').disabled = !wv.canGoBack();
+        nav.querySelector('[data-wv="forward"]').disabled = !wv.canGoForward();
+      }catch(e){} };
+      wv.addEventListener("did-navigate", syncNav);
+      wv.addEventListener("did-navigate-in-page", syncNav);
       var adsBtn=nav.querySelector('[data-wv="ads"]');
       var refreshAds=function(){ if(window.halqat&&halqat.adblockState) halqat.adblockState().then(function(st){ var off=(st.disabledSites||[]).indexOf(item.host)>=0; adsBtn.innerHTML='Ads: '+(st.mode==='off'?'Off':off?'Off for site':'On'); }); };
       refreshAds();
@@ -1472,6 +1515,24 @@
     var item = state.items[state.index];
     if (item) window.open(item.url, "_blank", "noopener");
   });
+  function backToLibrary(){
+    state.started = false;
+    if (document.fullscreenElement) document.exitFullscreen();
+    document.body.classList.remove("guest-fs");
+    teardownPlayer();
+    stage.classList.remove("playing", "controls-hidden");
+    showPlaceholder(true);
+    renderTransport();
+    var q = $("queuePanel"); if (q) q.scrollIntoView({ behavior:"smooth", block:"start" });
+  }
+  window.__scarabBackToLibrary = backToLibrary;
+  document.addEventListener("keydown", function(e){
+    if (e.key !== "Escape") return;
+    if (document.body.classList.contains("guest-fs") || document.fullscreenElement){
+      if (document.fullscreenElement) document.exitFullscreen();
+      document.body.classList.remove("guest-fs");
+    } else if (document.querySelector("#screen webview")) backToLibrary();
+  });
   fsBtn.addEventListener("click", toggleFullscreen);
   function toggleFullscreen(){
     if (document.fullscreenElement) document.exitFullscreen();
@@ -1540,7 +1601,7 @@
 })();
 </script>
 <script>
-const APP_VERSION="1.6.4";
+const APP_VERSION="1.6.5";
 const VERSION_URL="https://raw.githubusercontent.com/FeTTo94/scarab-player/main/version.json";
 function cmpVer(a,b){const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0}
 let updTimer=null,updState="idle";
@@ -1606,6 +1667,7 @@ b.addEventListener('click',function(){if(!halqat.adblockState)return;halqat.adbl
   function show(){stage.classList.remove('controls-hidden');clearTimeout(timer);
     timer=setTimeout(function(){if(stage.classList.contains('playing'))stage.classList.add('controls-hidden');},2500);}
   stage.addEventListener('mousemove',show);
+  document.addEventListener('mousemove',function(e){if(e.clientY<28)show();}); // top edge reveals toolbar
   stage.addEventListener('mouseleave',function(){if(stage.classList.contains('playing'))stage.classList.add('controls-hidden');});
   document.addEventListener('fullscreenchange',show);
   show();
@@ -1614,26 +1676,36 @@ b.addEventListener('click',function(){if(!halqat.adblockState)return;halqat.adbl
 
 <dialog id="remoteDialog" aria-label="Scarab Remote pairing">
   <h3>Scarab Remote</h3>
-  <p>Scan this code with the Scarab Remote app on your phone (same Wi-Fi), then approve the connection here.</p>
+  <p>Scan this code with the Scarab Remote app, or type the address and PIN into it. Your phone on Wi-Fi and this PC on a cable work fine, as long as both use the same router. Then approve the connection here.</p>
   <div id="remoteQr"></div>
   <div id="remotePin"></div>
   <div id="remoteAddr"></div>
+  <div id="remoteAlts" style="color:var(--muted);font-size:12.5px;line-height:1.7"></div>
   <div id="remoteStatus">Starting…</div>
-  <form method="dialog"><button id="remoteClose" type="submit">Close</button></form>
+  <p style="font-size:12px;margin-top:10px">Phone says it cannot reach the PC? Check Windows Firewall allows Scarab Player on <b>Private</b> networks (port 9334), turn off any VPN on the phone or PC, and make sure the router's AP/client isolation is off.</p>
+  <button id="remoteNewPin" type="button" style="margin-top:6px;background:transparent;color:var(--gold-2);border:1px solid var(--amber);border-radius:999px;padding:8px 20px;font-weight:700;cursor:pointer">New PIN</button>
+  <form method="dialog" style="display:inline"><button id="remoteClose" type="submit">Close</button></form>
 </dialog>
 <script>
+function showRemoteInfo(r){
+  document.getElementById('remoteQr').innerHTML=r.qrDataUrl?('<img alt="Pairing QR code" src="'+r.qrDataUrl+'">'):'';
+  document.getElementById('remotePin').textContent=r.pin?('PIN '+r.pin):'';
+  document.getElementById('remoteAddr').textContent='IP '+(r.ip||'')+'   Port '+(r.port||'');
+  var alts=(r.candidates||[]).filter(function(c){return c.ip!==r.ip;});
+  document.getElementById('remoteAlts').innerHTML=alts.length?
+    ('If that address does not work, try:<br>'+alts.map(function(c){return c.ip+':'+r.port+' ('+c.name+')';}).join('<br>')):'';
+  document.getElementById('remoteStatus').textContent='Waiting for your phone… first connection asks for approval here.';
+}
 document.addEventListener('click',async function(e){
-  if(!e.target.closest('#remoteHeaderBtn'))return;
+  var isNewPin=!!e.target.closest('#remoteNewPin');
+  if(!e.target.closest('#remoteHeaderBtn')&&!isNewPin)return;
   var dlg=document.getElementById('remoteDialog'),st=document.getElementById('remoteStatus');
   try{ if(!dlg.open)dlg.showModal(); }catch(err){ dlg.setAttribute('open',''); }
   st.textContent='Starting…';
   try{
     if(!window.halqat||!halqat.remoteStart)throw new Error('Remote works in the installed desktop app.');
-    var r=await halqat.remoteStart();
-    document.getElementById('remoteQr').innerHTML=r.qrDataUrl?('<img alt="Pairing QR code" src="'+r.qrDataUrl+'">'):'';
-    document.getElementById('remotePin').textContent=r.pin?('PIN '+r.pin):'';
-    document.getElementById('remoteAddr').textContent=(r.ip||'')+':'+(r.port||'');
-    st.textContent='Waiting for your phone… first connection asks for approval here.';
+    var r=isNewPin&&halqat.remoteRegenerate?await halqat.remoteRegenerate():await halqat.remoteStart();
+    showRemoteInfo(r);
   }catch(err){ st.textContent='Remote failed: '+(err&&err.message||err); }
 });
 if(window.halqat&&halqat.onAppFullscreen)halqat.onAppFullscreen(function(on){document.body.classList.toggle('app-fullscreen',!!on);});

@@ -20,13 +20,23 @@ function bundledFetch(url){
   return fs.promises.readFile(file,'utf8').then(text=>({ok:true,status:200,text:async()=>text,arrayBuffer:async()=>Buffer.from(text)}));
 }
 let adblock={mode:'strong',disabledSites:[],count:0,blocker:null,ctx:null,ready:false,error:''};
-const AD_HOSTS=['doubleclick.net','googlesyndication.com','popads.net','popcash.net','propellerads.com','exoclick.com','juicyads.com','adsterra.com','hilltopads.net','trafficjunky.net','1xbet.com','1xbet.eg','melbet.com','mostbet.com','linebet.com','betwinner.com','parimatch.com','888starz.com','megapari.com','1win.com','linebet.com','ggbet.com','pin-up.com','stake.com','bet365.com'];
-const BETTING_RE=/(^|\.)(1xbet|1x-bet|melbet|linebet|mostbet|betwinner|parimatch|888starz|megapari|1win|ggbet)[a-z0-9-]*\./i;
-function isAdHost(url){try{const h=new URL(url).hostname.toLowerCase();return BETTING_RE.test(h)||AD_HOSTS.some(a=>h===a||h.endsWith('.'+a));}catch(e){return false;}}
+const { isAdHost, GUARD_SCRIPT } = require('./adblock-guard');
+const { scriptFor: guestVideoScript } = require('./guest-video');
+let guestContents=null;
 function adblockBump(){adblock.count++;if(win&&!win.isDestroyed())win.webContents.send('adblock-count',adblock.count);}
 const adblockFile=()=>path.join(app.getPath('userData'),'adblock.json');
-function adblockSave(){ try{fs.writeFileSync(adblockFile(),JSON.stringify({mode:adblock.mode,disabledSites:adblock.disabledSites}));}catch(e){} }
-function adblockLoad(){ try{const d=JSON.parse(fs.readFileSync(adblockFile(),'utf8')); if(d.mode)adblock.mode=d.mode; if(Array.isArray(d.disabledSites))adblock.disabledSites=d.disabledSites;}catch(e){} }
+function adblockSave(){ try{fs.writeFileSync(adblockFile(),JSON.stringify({mode:adblock.mode,disabledSites:adblock.disabledSites,strongMigrated165:!!adblock.strongMigrated165}));}catch(e){} }
+function adblockLoad(){
+  let d={}; try{d=JSON.parse(fs.readFileSync(adblockFile(),'utf8'));}catch(e){}
+  if(Array.isArray(d.disabledSites))adblock.disabledSites=d.disabledSites;
+  adblock.strongMigrated165=!!d.strongMigrated165;
+  if(!adblock.strongMigrated165){
+    // v1.6.5 one-time migration: force STRONG over any persisted light/off.
+    // After this, a deliberate user switch is respected (flag stays set).
+    if(d.mode&&d.mode!=='strong')console.log('[adblock] migrating persisted mode',d.mode,'-> strong (v1.6.5)');
+    adblock.mode='strong'; adblock.strongMigrated165=true; adblockSave();
+  } else if(['off','light','strong'].includes(d.mode)) adblock.mode=d.mode;
+}
 async function adblockInit(){
   if(!ElectronBlocker) return;
   adblockLoad();
@@ -64,6 +74,11 @@ async function adblockInit(){
       try{blocker.onBeforeRequest(details,cb);}catch(e){cb({});}
     });
     adblock.ready=true; adblock.error='';
+    try{ const {Request}=require('@ghostery/adblocker');
+      for(const u of ['https://scarab-adtest.invalid/banner.png','https://1xbet.com/ad.mp4']){
+        const m=adblock.blocker.match(Request.fromRawDetails({url:u,type:'image',sourceUrl:'https://example.com/'}));
+        console.log('[adblock] self-test',u,'blocked=',!!(m&&m.match));
+      } }catch(e){ console.log('[adblock] self-test unavailable',String(e&&e.message||e)); }
     console.log('[adblock] ready, blocking enabled on persist:scarab');
   }catch(e){ adblock.ready=false; adblock.error=String(e&&e.message||e); console.error('[adblock] FAILED',e); }
 }
@@ -80,7 +95,7 @@ ipcMain.handle('adblock-toggle-site',async(_e,host)=>{
 });
 
 
-let win = null, secondWin = null, remoteServer = null, lastStatus = {};
+let win = null, secondWin = null, lastStatus = {};
 // --- App fullscreen (Alt+Enter / F11): whole main UI, main-process driven ---
 let appFullscreen=false; const htmlFullscreen=new Set();
 async function setAppFullscreen(on){
@@ -176,50 +191,47 @@ function createWindow() {
     prefs.contextIsolation = true;
   });
   win.webContents.on('did-attach-webview', (_e, guest) => {
+    guestContents = guest;
+    guest.once('destroyed', () => { if (guestContents === guest) guestContents = null; });
+    // Inner website player's fullscreen button: webview has allowfullscreen,
+    // and here the window actually goes fullscreen + renderer stretches the
+    // stage, so the guest video truly enlarges (before: nothing happened).
+    guest.on('enter-html-full-screen', () => {
+      if (win && !win.isDestroyed()) { win.setFullScreen(true); win.webContents.send('guest-fullscreen', true); }
+    });
+    guest.on('leave-html-full-screen', () => {
+      if (win && !win.isDestroyed()) {
+        win.webContents.send('guest-fullscreen', false);
+        if (!appFullscreen) win.setFullScreen(false);
+      }
+    });
     guest.setUserAgent(CHROME_UA);
-    guest.setWindowOpenHandler(({ url, disposition }) => {
-      try {
-        const target = new URL(url), current = new URL(guest.getURL());
-        if (/^https?:$/.test(target.protocol) && target.hostname === current.hostname) {
-          guest.loadURL(url);
-        }
-        // cross-site popup / popunder: denied (ad mitigation)
-      } catch (e) {}
+    guest.setWindowOpenHandler(({ url }) => {
+      // Deny every popup/popunder from episode pages, same-host included:
+      // click-triggered betting ads ride exactly this path. Episode playback
+      // never needs a new window.
+      console.log('[block popup]', url); adblockBump();
       return { action: 'deny' };
+    });
+    guest.on('will-frame-navigate', (event) => {
+      if (!event.isMainFrame && isAdHost(event.url)) { event.preventDefault(); console.log('[block frame]', event.url); adblockBump(); }
+    });
+    // DOM guard kills log '[scarab-adblock] ...' — count them in the header.
+    guest.on('console-message', (event, _level, message) => {
+      const m = message || (event && event.message) || '';
+      if (String(m).includes('[scarab-adblock]')) { console.log('[block dom]', String(m).slice(0, 160)); adblockBump(); }
+      else if (String(m).includes('[scarab-mouse]') && win && !win.isDestroyed()) win.webContents.send('guest-activity', 'mouse');
+      else if (String(m).includes('[scarab-idle]') && win && !win.isDestroyed()) win.webContents.send('guest-activity', 'idle');
     });
     // In-page cleanup for first-party ad banners the network blocker cannot
     // see (banner image/link served by the episode site itself, e.g. 1XBET),
     // plus focus the actual video/player so it is not a black area below
     // the fold. Runs on every guest navigation; guarded against repeats.
-    const injectCleanup=()=>{
-      guest.executeJavaScript(`(function(){
-        if(window.__scarabCleanup) return; window.__scarabCleanup=true;
-        var BET=/(1xbet|melbet|mostbet|linebet|betwinner|parimatch|888starz|megapari|pin-?up|ggbet|1win|bet365|stake\\.com)/i;
-        function clean(){
-          document.querySelectorAll('a,img,iframe,div,ins').forEach(function(el){
-            var s=(el.href||'')+' '+(el.src||'')+' '+(el.alt||'')+' '+(el.className&&el.className.baseVal!==undefined?'':el.className||'')+' '+(el.id||'');
-            if(BET.test(s)){ var t=el.closest('a')||el; t.style.setProperty('display','none','important'); }
-          });
-          var v=document.querySelector('video');
-          var target=v||document.querySelector('iframe[src*="embed" i],iframe[src*="player" i],.player,#player,[class*="video-player" i]');
-          if(target&&!window.__scarabFocused){
-            var r=target.getBoundingClientRect();
-            if(r.width>200&&r.height>100){ window.__scarabFocused=true;
-              target.scrollIntoView({block:'center'});
-              if(v){ v.style.setProperty('width','100%','important'); v.style.setProperty('height','auto','important'); v.style.setProperty('background','#000','important'); }
-            }
-          }
-        }
-        clean(); setInterval(clean,1500);
-        try{ new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true}); }catch(e){}
-      })()`,true).catch(()=>{});
-    };
+    const injectCleanup=()=>{ guest.executeJavaScript(GUARD_SCRIPT,true).catch(()=>{}); };
     guest.on('dom-ready',injectCleanup);
     guest.on('did-finish-load',injectCleanup);
     guest.on('did-frame-finish-load',(_ev,_main,pid,rid)=>{
-      try{const fr=webFrameMain.fromId(pid,rid);if(fr)fr.executeJavaScript(
-        "(function(){if(window.__scarabHide)return;window.__scarabHide=true;var re=/1x-?bet|melbet|linebet|mostbet|betwinner|parimatch|888starz|megapari/i;function scan(){document.querySelectorAll('a,img,iframe,ins,[style*=background]').forEach(function(el){var t=(el.href||'')+' '+(el.src||'')+' '+(el.alt||'')+' '+(el.title||'')+' '+(el.getAttribute&&el.getAttribute('style')||'');if(re.test(t)){(el.closest('a')||el).style.setProperty('display','none','important');}});}scan();try{new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['href','src','style']});}catch(e){}})()"
-      ).catch(()=>{});}catch(e){}
+      try{const fr=webFrameMain.fromId(pid,rid);if(fr)fr.executeJavaScript(GUARD_SCRIPT).catch(()=>{});}catch(e){}
     });
   });
 }
@@ -289,54 +301,79 @@ ipcMain.handle('check-update',async()=>{
 ipcMain.handle('install-update',()=>{ if(autoUpdater) autoUpdater.quitAndInstall(true,true); return true; });
 
 ipcMain.on('report-status', (_e, st) => { lastStatus = st || {}; });
+// Transport for website episodes: run in guest main frame + all subframes
+// (cross-origin player iframes included), pick the largest/playing video.
+ipcMain.handle('guest-video', async (_e, action, arg) => {
+  if (!guestContents || guestContents.isDestroyed()) return { found: false };
+  let frames = [];
+  try { frames = guestContents.mainFrame.framesInSubtree; } catch (e) { frames = []; }
+  const results = await Promise.all(frames.map(f =>
+    f.executeJavaScript(guestVideoScript(action, arg)).catch(() => null)));
+  const found = results.filter(r => r && r.found);
+  if (!found.length) return { found: false };
+  found.sort((a, b) => ((b.paused ? 0 : 1e10) + b.area) - ((a.paused ? 0 : 1e10) + a.area));
+  return found[0];
+});
+
 // --- Scarab Remote pairing (mobile app protocol v1) ---
-const crypto=require('crypto');
-let pairing={token:'',pin:''};
+// Server logic lives in remote-server.js (pure Node, unit-testable): fixed
+// port 9334, wired-LAN-preferring IP detection, fresh PIN/QR on every read.
+const { createRemoteServer, REMOTE_PORT } = require('./remote-server');
 const trustedFile=()=>path.join(app.getPath('userData'),'trusted-remotes.json');
 function trustedLoad(){ try{return JSON.parse(fs.readFileSync(trustedFile(),'utf8'));}catch(e){return [];} }
 function trustedSave(list){ try{fs.writeFileSync(trustedFile(),JSON.stringify(list));}catch(e){} }
 ipcMain.handle('remote-trusted',()=>trustedLoad().map(d=>({id:d.id,name:d.name,pairedAt:d.pairedAt})));
 ipcMain.handle('remote-revoke',(_e,id)=>{ trustedSave(trustedLoad().filter(d=>d.id!==id)); return true; });
-ipcMain.handle('remote-start', () => {
-  if (remoteServer) return remoteServer.info;
-  pairing={token:crypto.randomBytes(16).toString('hex'),pin:String(Math.floor(100000+Math.random()*900000))};
-  const page = `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Scarab Remote</title>
-<body style="font-family:sans-serif;background:#070605;color:#f5ead2;text-align:center;padding:24px">
-<h2>Scarab Remote</h2><p>Install the Scarab Remote app and scan the QR code shown in Scarab Player, or enter the PIN.</p></body>`;
-  const server = http.createServer(async (req, res) => {
-    const u = new URL(req.url, 'http://x');
-    const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};
-    const body=await new Promise(r=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{r(JSON.parse(d||'{}'))}catch(e){r({})}});});
-    if(u.pathname==='/api/pair'&&req.method==='POST'){
-      if(body.token!==pairing.token&&body.pin!==pairing.pin) return json(403,{ok:false,error:'invalid pairing code'});
-      const name=String(body.deviceName||'Phone').slice(0,60);
+
+let remote=null;
+function bringToFront(){
+  if(!win||win.isDestroyed())return;
+  if(win.isMinimized())win.restore();
+  win.show(); win.focus();
+  try{win.flashFrame(true); setTimeout(()=>{if(win&&!win.isDestroyed())win.flashFrame(false);},1500);}catch(e){}
+}
+function ensureRemote(){
+  if(remote)return remote;
+  remote=createRemoteServer({
+    version:app.getVersion(),
+    log:(...a)=>console.log(...a),
+    trustedLoad, trustedSave,
+    getStatus:()=>lastStatus,
+    onCmd:cmd=>{ if(win&&!win.isDestroyed())win.webContents.send('remote-cmd',cmd); },
+    approve:async name=>{
+      bringToFront(); // approval must not hide behind other windows
       const r=await dialog.showMessageBox(win,{type:'question',title:'Scarab Remote pairing',
         message:'Allow "'+name+'" to control Scarab Player?',buttons:['Allow','Deny'],defaultId:0,cancelId:1});
-      if(r.response!==0) return json(403,{ok:false,error:'denied on PC'});
-      const dev={id:crypto.randomBytes(8).toString('hex'),name,token:crypto.randomBytes(24).toString('hex'),pairedAt:new Date().toISOString()};
-      const list=trustedLoad(); list.push(dev); trustedSave(list);
-      pairing={token:crypto.randomBytes(16).toString('hex'),pin:String(Math.floor(100000+Math.random()*900000))};
-      return json(200,{ok:true,deviceToken:dev.token,deviceId:dev.id});
+      return r.response===0;
     }
-    if(u.pathname.startsWith('/api/')){
-      const tok=req.headers['x-scarab-token']||u.searchParams.get('token');
-      if(!trustedLoad().some(d=>d.token===tok)) return json(401,{ok:false,error:'not paired'});
-      const cmd=u.pathname.slice(5);
-      if(cmd==='status') return json(200,{ok:true,...lastStatus});
-      if(win) win.webContents.send('remote-cmd',cmd);
-      return json(200,{ok:true,cmd});
-    }
-    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(page);
   });
-  return new Promise(resolve => server.listen(0, '0.0.0.0', async () => {
-    const port = server.address().port;
-    const ip = Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal)?.address || '127.0.0.1';
-    const payload=JSON.stringify({app:'scarab-remote',v:1,ip,port,token:pairing.token,pin:pairing.pin});
-    let qrDataUrl=''; try{qrDataUrl=await require('qrcode').toDataURL(payload,{width:240,margin:1});}catch(e){console.error('[remote] QR failed',e);}
-    remoteServer = { server, info: { url: `http://${ip}:${port}/`, ip, port, pin:pairing.pin, qrPayload:payload, qrDataUrl } };
-    resolve(remoteServer.info);
-  }));
-});
+  return remote;
+}
+async function remoteInfo(){
+  const info=await ensureRemote().start();
+  let qrDataUrl=''; try{qrDataUrl=await require('qrcode').toDataURL(info.qrPayload,{width:240,margin:1});}catch(e){console.error('[remote] QR failed',e);}
+  return {...info,qrDataUrl};
+}
+ipcMain.handle('remote-start',()=>remoteInfo());
+ipcMain.handle('remote-regenerate',async()=>{ ensureRemote().regeneratePin(); return remoteInfo(); });
+
+// Best-effort Windows Firewall rule (inbound TCP 9334, Private profile).
+// The installer adds the same rule; this covers updates that skipped it.
+// netsh needs admin, so failure is expected and harmless when not elevated —
+// the dialog shows a hint instead. Attempted once per version.
+function firewallAttempt(){
+  if(process.platform!=='win32')return;
+  try{
+    const flag=path.join(app.getPath('userData'),'fw-rule-'+app.getVersion());
+    if(fs.existsSync(flag))return;
+    fs.writeFileSync(flag,'1');
+    require('child_process').execFile('netsh',
+      ['advfirewall','firewall','add','rule','name=Scarab Player Remote','dir=in','action=allow',
+       'protocol=TCP','localport='+REMOTE_PORT,'profile=private'],
+      {windowsHide:true,timeout:15000},
+      (err,stdout)=>console.log('[remote] firewall rule attempt:',err?('failed (needs admin, installer rule/hint covers it)'):String(stdout).trim()));
+  }catch(e){console.log('[remote] firewall attempt error',e);}
+}
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
@@ -363,6 +400,11 @@ app.whenReady().then(async () => {
       await ses.clearStorageData({storages:['serviceworkers','cachestorage']});await ses.clearCache();
       fs.writeFileSync(flag,'1');console.log('[adblock] cleared stale SW/cache once');}}catch(e){}
   createWindow();
+  // Remote server runs from launch (fixed port 9334), not only while the
+  // pairing dialog is open, so a paired phone reconnects any time and the
+  // PIN/address shown in the dialog are already live.
+  remoteInfo().then(i=>console.log('[remote] ready at',i.url,'pin',i.pin)).catch(e=>console.error('[remote] start failed',e));
+  firewallAttempt();
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {
       if (win) win.webContents.send('global-play-pause');
