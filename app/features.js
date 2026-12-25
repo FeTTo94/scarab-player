@@ -892,3 +892,6 @@ renderProfiles();renderBody("home");syncChrome();
 if(needsProfile)showProfileModal("create");
 else if(renamePrompt)showProfileModal("rename");
 })();
+
+const remoteHeaderBtn=document.getElementById("remoteHeaderBtn");
+if(remoteHeaderBtn)remoteHeaderBtn.onclick=()=>{switchTab("tools");scrollToEl($("featMount"));setTimeout(()=>{const b=document.getElementById("remoteBtn");if(b)b.click();},80);};
