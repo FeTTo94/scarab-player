@@ -1,5 +1,6 @@
 Unicode True
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 Name "Scarab Player"
 OutFile "..\ScarabPlayer-Setup.exe"
@@ -28,10 +29,10 @@ BrandingText "Scarab Player"
 
 !insertmacro MUI_LANGUAGE "English"
 
-VIProductVersion "1.5.1.0"
+VIProductVersion "1.6.0.0"
 VIAddVersionKey "ProductName" "Scarab Player"
 VIAddVersionKey "FileDescription" "Scarab Player Setup"
-VIAddVersionKey "FileVersion" "1.5.1.0"
+VIAddVersionKey "FileVersion" "1.6.0.0"
 VIAddVersionKey "CompanyName" "FeTTo94"
 
 Section "Install"
@@ -43,7 +44,7 @@ Section "Install"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\ScarabPlayer" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayName" "Scarab Player"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.5.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.6.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "Publisher" "FeTTo94"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -55,6 +56,14 @@ Section "Install"
   CreateShortcut "$SMPROGRAMS\Scarab Player\Scarab Player.lnk" "$INSTDIR\Scarab Player.exe" "" "$INSTDIR\icon.ico" 0
   CreateShortcut "$SMPROGRAMS\Scarab Player\Uninstall Scarab Player.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
 SectionEnd
+
+Function .onInstSuccess
+  ; electron-updater quitAndInstall passes --force-run; relaunch after silent update
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "--force-run" $R1
+  IfErrors +2
+    Exec '"$INSTDIR\Scarab Player.exe"'
+FunctionEnd
 
 Section "Uninstall"
   Delete "$DESKTOP\Scarab Player.lnk"

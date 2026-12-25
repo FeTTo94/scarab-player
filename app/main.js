@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
+let autoUpdater=null; try{ ({autoUpdater}=require('electron-updater')); }catch(e){}
 
 let win = null, secondWin = null, remoteServer = null, lastStatus = {};
 // Present as a normal desktop Chrome: several embed hosts serve a blank
@@ -129,6 +130,32 @@ ipcMain.handle('download-update', async (_e, url) => {
   if (r.response === 0) shell.openPath(dest);
   return dest;
 });
+
+// --- True one-click auto-update (electron-updater + GitHub Releases) ---
+function sendUpdate(st){ if(win&&!win.isDestroyed()) win.webContents.send('update-status',st); }
+if(autoUpdater){
+  autoUpdater.autoDownload=true;
+  autoUpdater.autoInstallOnAppQuit=true;
+  autoUpdater.on('checking-for-update',()=>sendUpdate({state:'checking'}));
+  autoUpdater.on('update-available',i=>sendUpdate({state:'available',version:i.version}));
+  autoUpdater.on('update-not-available',i=>sendUpdate({state:'none',version:i.version}));
+  autoUpdater.on('download-progress',pr=>sendUpdate({state:'downloading',percent:Math.round(pr.percent)}));
+  autoUpdater.on('update-downloaded',async i=>{
+    sendUpdate({state:'downloaded',version:i.version});
+    const r=await dialog.showMessageBox(win,{type:'info',title:'Scarab Player update ready',
+      message:'Version '+i.version+' has downloaded. Restart now to install it?',
+      buttons:['Restart now','Later'],defaultId:0,cancelId:1});
+    if(r.response===0) autoUpdater.quitAndInstall(false,true);
+  });
+  autoUpdater.on('error',e=>sendUpdate({state:'error',message:String(e&&e.message||e)}));
+}
+ipcMain.handle('check-update',async()=>{
+  if(!autoUpdater||!app.isPackaged) return {state:'error',message:'Updates work in the installed app.'};
+  try{ const r=await autoUpdater.checkForUpdates(); return {state:'checking',version:r&&r.updateInfo&&r.updateInfo.version}; }
+  catch(e){ return {state:'error',message:String(e&&e.message||e)}; }
+});
+ipcMain.handle('install-update',()=>{ if(autoUpdater) autoUpdater.quitAndInstall(false,true); return true; });
+
 ipcMain.on('report-status', (_e, st) => { lastStatus = st || {}; });
 ipcMain.handle('remote-start', () => {
   if (remoteServer) return remoteServer.info;

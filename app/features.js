@@ -1,4 +1,4 @@
-/* Scarab Player features layer v1.5.1 — library, profiles, stats, remote, etc. */
+/* Scarab Player features layer v1.6.0 — library, profiles, stats, remote, etc. */
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);

@@ -644,7 +644,7 @@
 <footer class="status-bar">
   <div class="status-left"><span class="status-scarab" aria-hidden="true">&#x1318B;</span><span id="statusLeft">Local library ready</span><span class="status-dot" aria-hidden="true"></span><b id="crumbTitle" class="status-crumb">Now Playing</b></div>
   <div class="status-center"><span class="status-glyphs" aria-hidden="true">&#x13080; &#x132F9; &#x1318B; &#x13000; &#x13083;</span><span>Experience Ancient Egypt in Brilliant Detail</span></div>
-  <div class="status-right">v1.5.1 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
+  <div class="status-right">v1.6.0 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
 </footer>
 
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -1474,27 +1474,50 @@
 })();
 </script>
 <script>
-const APP_VERSION="1.5.1";
+const APP_VERSION="1.6.0";
 const VERSION_URL="https://raw.githubusercontent.com/FeTTo94/scarab-player/main/version.json";
 function cmpVer(a,b){const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0}
-async function checkUpdates(manual){
-  const banner=document.getElementById("updateBanner");
-  try{
-    const r=await fetch(VERSION_URL+"?t="+Date.now(),{cache:"no-store"});
-    if(!r.ok)throw new Error(r.status);
-    const d=await r.json();
-    if(d.version&&cmpVer(d.version,APP_VERSION)>0){
-      banner.innerHTML="🎉 A new version of Scarab Player is available: <b>"+d.version+"</b> (you have "+APP_VERSION+") — <a href=\""+(d.download_url||"https://github.com/FeTTo94/scarab-player/releases/latest")+"\" target=\"_blank\" rel=\"noopener\" style=\"color:#e8c96a;font-weight:800\">Download the update</a>";
-      banner.style.display="block";
-    }else if(manual){
-      banner.textContent="✅ You are on the latest version ("+APP_VERSION+")";
-      banner.style.display="block";
-      setTimeout(()=>banner.style.display="none",4000);
-    }
-  }catch(e){
-    if(manual){banner.textContent="⚠️ Could not reach the update server right now — try again later.";banner.style.display="block";setTimeout(()=>banner.style.display="none",4000)}
-  }
+let updTimer=null,updState="idle";
+function hideUpdate(){const b=document.getElementById("updateBanner");b.style.display="none";updState="idle";clearTimeout(updTimer);}
+function showUpdate(html,sticky,timeoutMs){
+  const b=document.getElementById("updateBanner");
+  b.innerHTML=html+' <button id="updDismiss" title="Dismiss" style="float:right;background:none;border:0;color:inherit;font-size:16px;cursor:pointer">✕</button>';
+  b.style.display="block";
+  document.getElementById("updDismiss").onclick=hideUpdate;
+  clearTimeout(updTimer);
+  const t=timeoutMs||(sticky?60000:5000);
+  updTimer=setTimeout(()=>{ // never stuck: reset stale states
+    if(updState==="checking"||updState==="available"||updState==="downloading")
+      showUpdate("⚠️ Update check timed out. Press Updates to try again.");
+    else hideUpdate();
+  },t);
 }
+async function checkUpdates(manual){
+  if(window.halqat&&halqat.checkUpdate){
+    updState="checking";
+    if(manual)showUpdate("Checking for updates…",true,20000);
+    const r=await halqat.checkUpdate().catch(e=>({state:"error",message:String(e)}));
+    if(r&&r.state==="error"){updState="idle";if(manual)showUpdate("⚠️ Could not check for updates right now. Try again later.");}
+    return;
+  }
+  if(manual)showUpdate("⚠️ Updates work in the installed app.");
+}
+if(window.halqat&&halqat.onUpdateStatus)halqat.onUpdateStatus(st=>{
+  if(st.state==="checking"){updState="checking";}
+  else if(st.state==="available"){updState="available";
+    showUpdate("⬇️ Update <b>"+st.version+"</b> found — starting download… <span id=\"updPct\"></span>",true,30000);}
+  else if(st.state==="downloading"){updState="downloading";
+    const el=document.getElementById("updPct");
+    if(el){el.textContent=st.percent+"%";clearTimeout(updTimer);
+      updTimer=setTimeout(()=>showUpdate("⚠️ Download stalled. Press Updates to retry."),60000);}
+    else showUpdate("⬇️ Downloading update… <span id=\"updPct\">"+st.percent+"%</span>",true,60000);}
+  else if(st.state==="downloaded"){updState="downloaded";
+    showUpdate("✅ Update <b>"+st.version+"</b> downloaded. <button id=\"updRestart\" style=\"background:#d4af37;border:0;border-radius:8px;padding:6px 14px;font-weight:800;cursor:pointer\">Restart now to install</button>",true,0);
+    clearTimeout(updTimer);
+    document.getElementById("updRestart").onclick=()=>halqat.installUpdate();}
+  else if(st.state==="none"){updState="idle";showUpdate("✅ You are on the latest version ("+APP_VERSION+")");}
+  else if(st.state==="error"){updState="idle";showUpdate("⚠️ Update failed. Press Updates to try again.");}
+});
 document.getElementById("updateBtn").addEventListener("click",()=>checkUpdates(true));
 window.addEventListener("load",()=>setTimeout(()=>checkUpdates(false),1500));
 </script>
