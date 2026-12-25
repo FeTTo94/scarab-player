@@ -29,10 +29,10 @@ BrandingText "Scarab Player"
 
 !insertmacro MUI_LANGUAGE "English"
 
-VIProductVersion "1.6.3.0"
+VIProductVersion "1.6.4.0"
 VIAddVersionKey "ProductName" "Scarab Player"
 VIAddVersionKey "FileDescription" "Scarab Player Setup"
-VIAddVersionKey "FileVersion" "1.6.3.0"
+VIAddVersionKey "FileVersion" "1.6.4.0"
 VIAddVersionKey "CompanyName" "FeTTo94"
 
 Section "Install"
@@ -44,7 +44,7 @@ Section "Install"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\ScarabPlayer" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayName" "Scarab Player"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.6.3"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayVersion" "1.6.4"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "Publisher" "FeTTo94"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ScarabPlayer" "UninstallString" '"$INSTDIR\Uninstall.exe"'

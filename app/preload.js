@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('halqat', {
   adblockSetMode: (m) => ipcRenderer.invoke('adblock-set-mode', m),
   adblockToggleSite: (host) => ipcRenderer.invoke('adblock-toggle-site', host),
   onAdblockCount: (cb) => ipcRenderer.on('adblock-count', (_e, n) => cb(n)),
+  onAppFullscreen: (cb) => ipcRenderer.on('app-fullscreen', (_e, on) => cb(on)),
   onGlobalPlayPause: (cb) => ipcRenderer.on('global-play-pause', () => cb())
 });

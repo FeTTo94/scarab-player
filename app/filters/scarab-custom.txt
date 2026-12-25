@@ -225,3 +225,16 @@
 ||adroll.com^
 ||quantserve.com^
 ||scorecardresearch.com^
+
+! v1.6.4 generic betting patterns + cosmetic (Claude diagnostic)
+||scarab-adtest.invalid^
+*/1xbet*$image,media,script,subdocument
+*/melbet*$image,media,script,subdocument
+*/mostbet*$image,media,script,subdocument
+##a[href*="1xbet" i]
+##img[src*="1xbet" i]
+##iframe[src*="1xbet" i]
+##a[href*="melbet" i]
+##img[src*="melbet" i]
+##a[href*="mostbet" i]
+##img[src*="mostbet" i]

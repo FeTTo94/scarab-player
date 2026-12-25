@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, ipcMain, screen, Notification, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, screen, Notification, globalShortcut, dialog, Menu, webContents, webFrameMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -19,7 +19,11 @@ function bundledFetch(url){
   const file=path.join(__dirname,'filters',path.basename(String(url)));
   return fs.promises.readFile(file,'utf8').then(text=>({ok:true,status:200,text:async()=>text,arrayBuffer:async()=>Buffer.from(text)}));
 }
-let adblock={mode:'strong',disabledSites:[],count:0,blocker:null,ctx:null,ready:false};
+let adblock={mode:'strong',disabledSites:[],count:0,blocker:null,ctx:null,ready:false,error:''};
+const AD_HOSTS=['doubleclick.net','googlesyndication.com','popads.net','popcash.net','propellerads.com','exoclick.com','juicyads.com','adsterra.com','hilltopads.net','trafficjunky.net','1xbet.com','1xbet.eg','melbet.com','mostbet.com','linebet.com','betwinner.com','parimatch.com','888starz.com','megapari.com','1win.com','linebet.com','ggbet.com','pin-up.com','stake.com','bet365.com'];
+const BETTING_RE=/(^|\.)(1xbet|1x-bet|melbet|linebet|mostbet|betwinner|parimatch|888starz|megapari|1win|ggbet)[a-z0-9-]*\./i;
+function isAdHost(url){try{const h=new URL(url).hostname.toLowerCase();return BETTING_RE.test(h)||AD_HOSTS.some(a=>h===a||h.endsWith('.'+a));}catch(e){return false;}}
+function adblockBump(){adblock.count++;if(win&&!win.isDestroyed())win.webContents.send('adblock-count',adblock.count);}
 const adblockFile=()=>path.join(app.getPath('userData'),'adblock.json');
 function adblockSave(){ try{fs.writeFileSync(adblockFile(),JSON.stringify({mode:adblock.mode,disabledSites:adblock.disabledSites}));}catch(e){} }
 function adblockLoad(){ try{const d=JSON.parse(fs.readFileSync(adblockFile(),'utf8')); if(d.mode)adblock.mode=d.mode; if(Array.isArray(d.disabledSites))adblock.disabledSites=d.disabledSites;}catch(e){} }
@@ -29,7 +33,7 @@ async function adblockInit(){
   const {session}=require('electron');
   const ses=session.fromPartition('persist:scarab');
   if(adblock.ctx){ try{adblock.ctx.disable();}catch(e){} adblock.ctx=null; }
-  if(adblock.mode==='off'){ adblock.ready=false; return; }
+  if(adblock.mode==='off'){ adblock.ready=false; try{ses.webRequest.onBeforeRequest(null);}catch(e){} return; }
   try{
     const cacheFile=path.join(app.getPath('userData'),'adblock-engine-'+adblock.mode+'.bin');
     const lists=[...(ADBLOCK_LISTS[adblock.mode]||ADBLOCK_LISTS.strong)];
@@ -41,12 +45,29 @@ async function adblockInit(){
       enableCompression:true,
     },{path:cacheFile2,read:async fp=>fs.promises.readFile(fp),write:async (fp,data)=>fs.promises.writeFile(fp,data)});
     if(adblock.disabledSites.length){ try{ adblock.blocker.updateFromDiff({added:adblock.disabledSites.map(h=>'@@||'+h+'^$document')}); }catch(e){} }
-    adblock.blocker.on('request-blocked',()=>{ adblock.count++; if(win&&!win.isDestroyed()) win.webContents.send('adblock-count',adblock.count); });
+    const f=adblock.blocker.getFilters();
+    console.log('[adblock] electron',process.versions.electron,'mode',adblock.mode,'network',f.networkFilters.length,'cosmetic',f.cosmeticFilters.length);
+    if(f.networkFilters.length<1000) throw new Error('Filter lists did not load ('+f.networkFilters.length+')');
+    adblock.blocker.on('request-blocked',r=>{console.log('[block]',r&&r.url);adblockBump();});
+    adblock.blocker.on('request-redirected',()=>adblockBump());
+    // ONE engine, ONE session (persist:scarab only). Enabling a second
+    // session throws in @ghostery/adblocker-electron and silently leaves
+    // that session unprotected (Claude diagnostic, 1.6.4). Electron 35+
+    // required for session.registerPreloadScript used by the library.
     adblock.ctx=adblock.blocker.enableBlockingInSession(ses);
-    adblock.ready=true;
-  }catch(e){ adblock.ready=false; }
+    // Electron allows ONE onBeforeRequest listener per session: this single
+    // listener runs our betting/ad-host rules, then delegates to the engine.
+    // No other code may register onBeforeRequest on persist:scarab.
+    const blocker=adblock.blocker;
+    ses.webRequest.onBeforeRequest({urls:['<all_urls>']},(details,cb)=>{
+      if(details.resourceType!=='mainFrame'&&isAdHost(details.url)){console.log('[block custom]',details.url);adblockBump();return cb({cancel:true});}
+      try{blocker.onBeforeRequest(details,cb);}catch(e){cb({});}
+    });
+    adblock.ready=true; adblock.error='';
+    console.log('[adblock] ready, blocking enabled on persist:scarab');
+  }catch(e){ adblock.ready=false; adblock.error=String(e&&e.message||e); console.error('[adblock] FAILED',e); }
 }
-ipcMain.handle('adblock-state',()=>({mode:adblock.mode,count:adblock.count,ready:adblock.ready,disabledSites:adblock.disabledSites}));
+ipcMain.handle('adblock-state',()=>({mode:adblock.mode,count:adblock.count,ready:adblock.ready,error:adblock.error,disabledSites:adblock.disabledSites}));
 ipcMain.handle('adblock-set-mode',async(_e,m)=>{ adblock.mode=['off','light','strong'].includes(m)?m:'strong'; adblockSave(); await adblockInit(); return {mode:adblock.mode,ready:adblock.ready}; });
 ipcMain.handle('adblock-toggle-site',async(_e,host)=>{
   host=String(host||'').toLowerCase(); if(!host) return {disabledSites:adblock.disabledSites};
@@ -60,6 +81,35 @@ ipcMain.handle('adblock-toggle-site',async(_e,host)=>{
 
 
 let win = null, secondWin = null, remoteServer = null, lastStatus = {};
+// --- App fullscreen (Alt+Enter / F11): whole main UI, main-process driven ---
+let appFullscreen=false; const htmlFullscreen=new Set();
+async function setAppFullscreen(on){
+  if(!win||win.isDestroyed())return;
+  appFullscreen=on;
+  if(on){ // exit any guest video fullscreen so whole UI shows
+    await Promise.all([...htmlFullscreen].map(id=>{const c=webContents.fromId(id);return c?c.executeJavaScript('document.fullscreenElement&&document.exitFullscreen()',true).catch(()=>{}):null;}));
+  }
+  win.setFullScreen(on);
+  if(!win.isDestroyed())win.webContents.send('app-fullscreen',on);
+}
+app.on('web-contents-created',(_e,contents)=>{
+  contents.on('before-input-event',(event,input)=>{
+    if(input.type!=='keyDown'||input.isAutoRepeat)return;
+    if((input.alt&&input.key==='Enter')||input.key==='F11'){event.preventDefault();setAppFullscreen(!appFullscreen);}
+    else if(input.key==='Escape'&&appFullscreen&&!htmlFullscreen.size){event.preventDefault();setAppFullscreen(false);}
+  });
+  if(contents.getType()!=='webview')return;
+  const id=contents.id;
+  contents.on('enter-html-full-screen',()=>htmlFullscreen.add(id));
+  contents.on('leave-html-full-screen',()=>{htmlFullscreen.delete(id);
+    setTimeout(()=>{if(appFullscreen&&win&&!win.isDestroyed()&&!win.isFullScreen())win.setFullScreen(true);},100);});
+  contents.once('destroyed',()=>htmlFullscreen.delete(id));
+  contents.on('did-finish-load',()=>{try{contents.setZoomFactor(1);}catch(e){}
+    try{contents.setVisualZoomLevelLimits(1,1).catch(()=>{});}catch(e){}});
+  const guard=(event,url)=>{if(isAdHost(url)){event.preventDefault();console.log('[block nav]',url);}};
+  contents.on('will-navigate',guard);
+  contents.on('will-redirect',guard);
+});
 // Present as a normal desktop Chrome: several embed hosts serve a blank
 // page (or refuse framing) when they see an Electron user agent.
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -76,7 +126,7 @@ function createWindow() {
   let b = { width: 1280, height: 800 };
   try { b = { ...b, ...JSON.parse(fs.readFileSync(boundsFile(), 'utf8')) }; } catch (e) {}
   win = new BrowserWindow({
-    ...b, minWidth: 480, minHeight: 360,
+    ...b, minWidth: 960, minHeight: 600, useContentSize: true, fullscreenable: true,
     backgroundColor: '#070605',
     title: 'Scarab Player — Episode Queue Player',
     icon: path.join(__dirname, 'build', 'icon.ico'),
@@ -137,8 +187,6 @@ function createWindow() {
       } catch (e) {}
       return { action: 'deny' };
     });
-    guest.on('enter-html-full-screen', () => win.setFullScreen(true));
-    guest.on('leave-html-full-screen', () => win.setFullScreen(false));
     // In-page cleanup for first-party ad banners the network blocker cannot
     // see (banner image/link served by the episode site itself, e.g. 1XBET),
     // plus focus the actual video/player so it is not a black area below
@@ -168,9 +216,12 @@ function createWindow() {
     };
     guest.on('dom-ready',injectCleanup);
     guest.on('did-finish-load',injectCleanup);
+    guest.on('did-frame-finish-load',(_ev,_main,pid,rid)=>{
+      try{const fr=webFrameMain.fromId(pid,rid);if(fr)fr.executeJavaScript(
+        "(function(){if(window.__scarabHide)return;window.__scarabHide=true;var re=/1x-?bet|melbet|linebet|mostbet|betwinner|parimatch|888starz|megapari/i;function scan(){document.querySelectorAll('a,img,iframe,ins,[style*=background]').forEach(function(el){var t=(el.href||'')+' '+(el.src||'')+' '+(el.alt||'')+' '+(el.title||'')+' '+(el.getAttribute&&el.getAttribute('style')||'');if(re.test(t)){(el.closest('a')||el).style.setProperty('display','none','important');}});}scan();try{new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['href','src','style']});}catch(e){}})()"
+      ).catch(()=>{});}catch(e){}
+    });
   });
-  win.webContents.on('enter-html-full-screen', () => win.setFullScreen(true));
-  win.webContents.on('leave-html-full-screen', () => win.setFullScreen(false));
 }
 
 ipcMain.handle('toggle-top', () => { const v = !win.isAlwaysOnTop(); win.setAlwaysOnTop(v); return v; });
@@ -277,31 +328,27 @@ ipcMain.handle('remote-start', () => {
     }
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(page);
   });
-  return new Promise(resolve => server.listen(0, '0.0.0.0', () => {
+  return new Promise(resolve => server.listen(0, '0.0.0.0', async () => {
     const port = server.address().port;
     const ip = Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal)?.address || '127.0.0.1';
     const payload=JSON.stringify({app:'scarab-remote',v:1,ip,port,token:pairing.token,pin:pairing.pin});
-    remoteServer = { server, info: { url: `http://${ip}:${port}/`, ip, port, pin:pairing.pin, qrPayload:payload } };
+    let qrDataUrl=''; try{qrDataUrl=await require('qrcode').toDataURL(payload,{width:240,margin:1});}catch(e){console.error('[remote] QR failed',e);}
+    remoteServer = { server, info: { url: `http://${ip}:${port}/`, ip, port, pin:pairing.pin, qrPayload:payload, qrDataUrl } };
     resolve(remoteServer.info);
   }));
 });
 
 app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
+  console.log('[scarab] electron',process.versions.electron,'version',app.getVersion());
   // Allow media autoplay / fullscreen requests from embedded players.
   const { session } = require('electron');
   // Best-effort ad/popunder host blocking for episode pages. Must be on the
   // webview partition session (persist:scarab) — v1.6.1 put it only on
   // defaultSession, which episode webviews never use.
-  const AD_HOSTS = ['doubleclick.net','googlesyndication.com','popads.net','popcash.net','propellerads.com','exoclick.com','juicyads.com','adsterra.com','hilltopads.net','trafficjunky.net','1xbet.com','1xbet.eg','melbet.com','mostbet.com','linebet.com','betwinner.com','parimatch.com','888starz.com','megapari.com','1win.com'];
-  const blockAds=(details, cb) => {
-    try {
-      const h = new URL(details.url).hostname;
-      if (AD_HOSTS.some(a => h === a || h.endsWith('.' + a) || /(^|\.)1xbet/.test(h))) return cb({ cancel: true });
-    } catch (e) {}
-    cb({});
-  };
-  session.defaultSession.webRequest.onBeforeRequest(blockAds);
-  session.fromPartition('persist:scarab').webRequest.onBeforeRequest(blockAds);
+  // NOTE: no onBeforeRequest here — adblockInit owns the single listener
+  // on persist:scarab (see Claude diagnostic). defaultSession loads only
+  // our own UI and needs no blocker.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['media', 'fullscreen', 'autoplay', 'picture-in-picture'].includes(permission));
   });
@@ -309,7 +356,12 @@ app.whenReady().then(async () => {
     cb(['media', 'fullscreen', 'autoplay', 'picture-in-picture'].includes(permission));
   });
   // Blocking must be armed BEFORE the first episode page can load.
-  try{ await Promise.race([adblockInit(),new Promise(r=>setTimeout(r,8000))]); }catch(e){}
+  try{ await Promise.race([adblockInit(),new Promise(r=>setTimeout(r,8000))]); }catch(e){console.error('[adblock] init error',e);}
+  // One-time clear of stale service workers/cache that could serve old ads
+  try{const flag=path.join(app.getPath('userData'),'sw-cleared-164');
+    if(!fs.existsSync(flag)){const ses=session.fromPartition('persist:scarab');
+      await ses.clearStorageData({storages:['serviceworkers','cachestorage']});await ses.clearCache();
+      fs.writeFileSync(flag,'1');console.log('[adblock] cleared stale SW/cache once');}}catch(e){}
   createWindow();
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {
