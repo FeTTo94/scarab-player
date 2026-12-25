@@ -101,7 +101,13 @@
   .stage:fullscreen{border:none;border-radius:0;display:flex;flex-direction:column}
   .screen{position:relative;width:100%;aspect-ratio:2.6/1;max-height:47vh;background:#000;overflow:hidden}
   .stage:fullscreen .screen{flex:1;aspect-ratio:auto;max-height:none}
-  .screen iframe,.screen video{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}
+  .screen iframe,.screen video,.screen webview{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}
+  .wv-wrap{position:absolute;inset:0;display:flex;flex-direction:column;background:#000}
+  .wv-nav{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#14100a;border-bottom:1px solid var(--line)}
+  .wv-nav button{background:var(--panel2);color:var(--gold-2);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer;font-weight:700;font-size:13px}
+  .wv-nav button:hover{border-color:var(--amber);color:#fff}
+  .wv-url{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12.5px}
+  .wv-wrap webview{position:relative;flex:1;inset:auto}
   .screen video{object-fit:contain}
   .screen .yt-host{position:absolute;inset:0}
   .screen .yt-host iframe{position:absolute;inset:0;width:100%;height:100%}
@@ -296,8 +302,8 @@
   .top-search{margin:0;min-width:0;width:256px;border-radius:99px;background:rgba(0,0,0,.35)}
   body.light .top-search{background:var(--bg2)}
   .top-search input{height:40px}
-  #updateBtn{background:none;border:0;color:var(--gold-2);font-size:20px;padding:6px;border-radius:50%}
-  #updateBtn:hover{color:#fff;background:rgba(212,175,55,.14)}
+  #updateBtn{background:linear-gradient(180deg,#e8c96a,#b8860b);border:1px solid #f3dc9a;color:#1a1205;font-size:14.5px;font-weight:800;padding:9px 16px;border-radius:99px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;box-shadow:0 2px 10px rgba(212,175,55,.35)}
+  #updateBtn:hover{color:#000;background:linear-gradient(180deg,#f3dc9a,#d4af37)}
   .profile-chip{gap:11px;border-left:1px solid var(--line-soft);padding-left:16px}
   .profile-avatar{width:48px;height:48px;border-radius:11px;font-size:23px}
   .profile-meta .p-name{font-size:15px}
@@ -461,7 +467,7 @@
   </nav>
   <div class="header-right">
     <label class="top-search"><span aria-hidden="true">&#8981;</span><input id="topSearch" type="search" placeholder="Search titles, kings, temples" aria-label="Search your library"></label>
-    <button id="updateBtn" type="button" title="Check for updates" aria-label="Check for updates">&#128276;</button>
+    <button id="updateBtn" type="button" title="Check for updates" aria-label="Check for updates"><span aria-hidden="true">&#8635;</span> Updates</button>
     <div class="profile-chip" id="profileChip">
       <div class="profile-avatar" id="profileAvatar" aria-hidden="true">&#129482;</div>
       <div class="profile-meta"><div class="p-name" id="profileName">Viewer</div><div class="p-sub">Your profile</div></div>
@@ -540,7 +546,7 @@
             </div>
           </div>
           <div id="serverBar"></div>
-          <div class="embed-help" id="embedHelp"><span>Blank or white screen? This site may block embedding.</span><button class="mini-btn" id="embedHelpOpen" type="button">Open in browser</button><button class="mini-btn" id="embedHelpServer" type="button">Try another server</button></div>
+          <div class="embed-help" id="embedHelp"><span>Page not playing? Reload it, try another server, or open it in your browser.</span><button class="mini-btn" id="embedHelpOpen" type="button">Open in browser</button><button class="mini-btn" id="embedHelpServer" type="button">Try another server</button></div>
         </section>
         <aside class="upnext-panel" aria-label="Up next">
           <div class="upnext-head"><span>UP NEXT</span><span class="upnext-glyphs" aria-hidden="true">&#x1318B; &#x132F9;</span><span class="upnext-count" id="upNextCount"></span></div>
@@ -603,7 +609,7 @@
         </aside>
         <div>
           <div class="hint">
-            <b>How it works:</b> paste one episode link per line, in order, and Scarab Player plays them back to back from their original source. If an episode has several servers, put all its links on the same line separated by | and switch servers under the player. YouTube, Vimeo and direct video files (mp4 / webm) advance automatically when an episode ends. Other sites open in an embedded frame; if a site blocks embedding the screen stays blank — use the open-in-browser button then, and the timer moves you to the next episode after the length you set.
+            <b>How it works:</b> paste one episode link per line, in order, and Scarab Player plays them back to back from their original source. If an episode has several servers, put all its links on the same line separated by | and switch servers under the player. YouTube, Vimeo and direct video files (mp4 / webm) advance automatically when an episode ends. Other sites open as full pages inside the app (like its own browser window), so sites that block embedding still load. The timer moves you to the next episode after the length you set.
             <div class="keys">
               <span><kbd>N</kbd> Next episode</span>
               <span><kbd>P</kbd> Previous</span>
@@ -638,7 +644,7 @@
 <footer class="status-bar">
   <div class="status-left"><span class="status-scarab" aria-hidden="true">&#x1318B;</span><span id="statusLeft">Local library ready</span><span class="status-dot" aria-hidden="true"></span><b id="crumbTitle" class="status-crumb">Now Playing</b></div>
   <div class="status-center"><span class="status-glyphs" aria-hidden="true">&#x13080; &#x132F9; &#x1318B; &#x13000; &#x13083;</span><span>Experience Ancient Egypt in Brilliant Detail</span></div>
-  <div class="status-right">v1.5.0 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
+  <div class="status-right">v1.5.1 &bull; Black Basalt UI &bull; Gold Edition <span class="status-ankh" aria-hidden="true">&#x2625;</span></div>
 </footer>
 
 <script src="https://www.youtube.com/iframe_api"></script>
@@ -1098,7 +1104,7 @@
   if (window.halqat && halqat.onEmbedError){
     halqat.onEmbedError(function(info){
       var item = state.items[state.index];
-      if (!item || !state.started) return;
+      if (!item || !state.started || item.type === "iframe") return; // generic sites load in <webview> and report their own failures
       // Only react to the frame we are currently showing.
       try{
         var a = new URL(info.url), b = new URL(item.url);
@@ -1300,6 +1306,40 @@
         startCountdown();
       }
 
+    } else if (window.halqat) {
+      // Generic site: load as a TOP-LEVEL page in Electron <webview>.
+      // X-Frame-Options / CSP frame-ancestors only block iframes, so sites
+      // that refuse embedding load here like in a normal browser window.
+      var wrap = document.createElement("div"); wrap.className = "wv-wrap";
+      var nav = document.createElement("div"); nav.className = "wv-nav";
+      nav.innerHTML = '<button type="button" data-wv="back" title="Back">&#8592; Back</button>' +
+        '<button type="button" data-wv="reload" title="Reload">&#8635; Reload</button>' +
+        '<span class="wv-url"></span>' +
+        '<button type="button" data-wv="external" title="Open in your browser">Open in browser</button>';
+      var wv = document.createElement("webview");
+      wv.setAttribute("allowpopups", "");
+      wv.setAttribute("partition", "persist:scarab");
+      wv.setAttribute("useragent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+      wv.src = item.url;
+      wrap.appendChild(nav); wrap.appendChild(wv);
+      screen.appendChild(wrap);
+      var urlEl = nav.querySelector(".wv-url");
+      var showUrl = function(){ try{ urlEl.textContent = wv.getURL(); }catch(e){ urlEl.textContent = item.url; } };
+      urlEl.textContent = item.url;
+      nav.querySelector('[data-wv="back"]').addEventListener("click", function(){ try{ if (wv.canGoBack()) wv.goBack(); }catch(e){} });
+      nav.querySelector('[data-wv="reload"]').addEventListener("click", function(){ try{ wv.reload(); }catch(e){} });
+      nav.querySelector('[data-wv="external"]').addEventListener("click", function(){ var u = item.url; try{ u = wv.getURL() || u; }catch(e){} window.open(u, "_blank", "noopener"); });
+      wv.addEventListener("did-navigate", showUrl);
+      wv.addEventListener("did-navigate-in-page", showUrl);
+      wv.addEventListener("did-finish-load", function(){ clearEmbedTimer(); showUrl(); });
+      wv.addEventListener("did-fail-load", function(ev){
+        if (ev.isMainFrame && ev.errorCode !== -3 && state.items[state.index] === item){
+          showEmbedError(item, "This page could not load",
+            item.host + " failed to load (" + (ev.errorDescription || ev.errorCode) + "). It may be offline or have a certificate problem. Reload, try another server, or open it in your browser.");
+        }
+      });
+      watchEmbed(item, wv, item.host);
+      startCountdown();
     } else {
       var f2 = document.createElement("iframe");
       f2.src = item.url;
@@ -1434,7 +1474,7 @@
 })();
 </script>
 <script>
-const APP_VERSION="1.5.0";
+const APP_VERSION="1.5.1";
 const VERSION_URL="https://raw.githubusercontent.com/FeTTo94/scarab-player/main/version.json";
 function cmpVer(a,b){const x=a.split(".").map(Number),y=b.split(".").map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0}
 async function checkUpdates(manual){

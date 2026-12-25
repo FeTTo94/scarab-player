@@ -12,6 +12,7 @@ const EMBED_PREFS = {
   nodeIntegration: false, contextIsolation: true, webSecurity: true,
   allowRunningInsecureContent: true, // allow http:// embeds from the file:// app page
   autoplayPolicy: 'no-user-gesture-required',
+  webviewTag: true, // generic episode sites load as top-level pages in <webview>, so X-Frame-Options / CSP frame-ancestors cannot block them
   preload: path.join(__dirname, 'preload.js')
 };
 const boundsFile = () => path.join(app.getPath('userData'), 'window-bounds.json');
@@ -61,6 +62,28 @@ function createWindow() {
     if (errorCode !== -3) {
       win.webContents.send('embed-error', { url: validatedURL, code: errorCode, description: errorDescription });
     }
+  });
+  // Guest webviews (episode pages): harden + popup policy. Popups to the
+  // same site load in the same view; cross-site popups/popunders (ads) are denied.
+  win.webContents.on('will-attach-webview', (_e, prefs) => {
+    delete prefs.preload;
+    prefs.nodeIntegration = false;
+    prefs.contextIsolation = true;
+  });
+  win.webContents.on('did-attach-webview', (_e, guest) => {
+    guest.setUserAgent(CHROME_UA);
+    guest.setWindowOpenHandler(({ url, disposition }) => {
+      try {
+        const target = new URL(url), current = new URL(guest.getURL());
+        if (/^https?:$/.test(target.protocol) && target.hostname === current.hostname) {
+          guest.loadURL(url);
+        }
+        // cross-site popup / popunder: denied (ad mitigation)
+      } catch (e) {}
+      return { action: 'deny' };
+    });
+    guest.on('enter-html-full-screen', () => win.setFullScreen(true));
+    guest.on('leave-html-full-screen', () => win.setFullScreen(false));
   });
   win.webContents.on('enter-html-full-screen', () => win.setFullScreen(true));
   win.webContents.on('leave-html-full-screen', () => win.setFullScreen(false));
@@ -136,6 +159,15 @@ ${['playpause:⏯ Play / Pause', 'next:⏭ Next episode', 'prev:⏮ Previous epi
 app.whenReady().then(() => {
   // Allow media autoplay / fullscreen requests from embedded players.
   const { session } = require('electron');
+  // Best-effort ad/popunder host blocking for episode pages.
+  const AD_HOSTS = ['doubleclick.net','googlesyndication.com','popads.net','popcash.net','propellerads.com','exoclick.com','juicyads.com','adsterra.com','hilltopads.net','trafficjunky.net'];
+  session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
+    try {
+      const h = new URL(details.url).hostname;
+      if (AD_HOSTS.some(a => h === a || h.endsWith('.' + a))) return cb({ cancel: true });
+    } catch (e) {}
+    cb({});
+  });
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['media', 'fullscreen', 'autoplay', 'picture-in-picture'].includes(permission));
   });
